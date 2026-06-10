@@ -53,6 +53,24 @@ def read_warnings() -> list[str]:
     ]
 
 
+def monitor_bridge_status(monitor: dict[str, Any]) -> dict[str, Any]:
+    handoff = monitor.get("robinhood_mcp_handoff", {})
+    bridge = handoff.get("bridge_status", {})
+    if not isinstance(bridge, dict) or not bridge:
+        return {
+            "available": True,
+            "status": "legacy_unknown",
+            "fallback_mode": handoff.get("fallback_mode", "mcp_quote_monitoring"),
+        }
+    return {
+        "available": bool(bridge.get("available")),
+        "status": str(bridge.get("status", "unknown")),
+        "fallback_mode": str(
+            handoff.get("fallback_mode") or bridge.get("fallback_mode") or "artifact_only_manual_review"
+        ),
+    }
+
+
 def parse_date(value: Any) -> date | None:
     if not value:
         return None
@@ -186,6 +204,7 @@ def build_contract() -> dict[str, Any]:
     context = db_context()
     warnings = read_warnings()
     risk = context.get("risk", {}) or {}
+    bridge = monitor_bridge_status(monitor)
 
     blocking_reasons: list[str] = []
     risk_flags: list[str] = []
@@ -196,6 +215,9 @@ def build_contract() -> dict[str, Any]:
     if warnings:
         blocking_reasons.append("pipeline_warnings_present")
         risk_flags.append("pipeline_warnings_present")
+
+    if not bridge["available"]:
+        risk_flags.append("broker_integration_unavailable")
 
     monitor_decision = str(monitor.get("decision", "missing")).lower()
     if monitor_decision != "watch":
@@ -239,6 +261,8 @@ def build_contract() -> dict[str, Any]:
     elif monitor_decision == "watch" and not warnings:
         decision = "monitor"
 
+    broker_read_allowed = bridge["available"]
+
     return {
         "schema_version": "agentic_ai_v1.0",
         "created_ts": utc_now().isoformat(),
@@ -247,6 +271,8 @@ def build_contract() -> dict[str, Any]:
         "trade_allowed": trade_allowed,
         "broker_order_allowed": broker_allowed,
         "mode": "dry_run_safety_contract",
+        "monitoring_mode": bridge["fallback_mode"],
+        "broker_integration_status": bridge["status"],
         "confidence_evidence_quality": round(evidence_quality, 4),
         "confidence_trade_edge": round(trade_edge_confidence, 4),
         "risk_state": deployment_state,
@@ -267,10 +293,10 @@ def build_contract() -> dict[str, Any]:
         },
         "permissions": {
             "read_market_data": True,
-            "read_account_status": True,
-            "read_positions": True,
-            "read_option_chain": True,
-            "monitor_quotes": True,
+            "read_account_status": broker_read_allowed,
+            "read_positions": broker_read_allowed,
+            "read_option_chain": broker_read_allowed,
+            "monitor_quotes": broker_read_allowed,
             "place_order": False,
             "replace_order": False,
             "cancel_order_without_operator_confirmation": False,

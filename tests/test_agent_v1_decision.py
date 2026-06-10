@@ -65,6 +65,45 @@ class AgentV1DecisionTests(unittest.TestCase):
         self.assertEqual(contract["decision"], "operator_confirm_required")
         self.assertEqual(contract["blocking_reasons"], [])
 
+    def test_build_contract_uses_manual_fallback_when_bridge_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outputs = root / "outputs"
+            health = outputs / "health"
+            health.mkdir(parents=True)
+            db_path = root / "spy_truth.db"
+            self._seed_db(db_path)
+
+            (outputs / "agent_controller_decision.json").write_text(
+                json.dumps({"decision": "post", "confidence": 0.8}),
+                encoding="utf-8",
+            )
+            (outputs / "robinhood_fvg_monitor.json").write_text(
+                json.dumps(
+                    {
+                        "decision": "watch",
+                        "latest_gap_event": {"session_date": "2026-06-10"},
+                        "robinhood_mcp_handoff": {
+                            "bridge_status": {"available": False, "status": "disabled"},
+                            "fallback_mode": "artifact_only_manual_review",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with self._patched_paths(outputs, db_path):
+                with patch.object(agent, "utc_now", return_value=datetime(2026, 6, 10, tzinfo=UTC)):
+                    contract = agent.build_contract()
+
+        self.assertTrue(contract["trade_allowed"])
+        self.assertEqual(contract["monitoring_mode"], "artifact_only_manual_review")
+        self.assertEqual(contract["broker_integration_status"], "disabled")
+        self.assertIn("broker_integration_unavailable", contract["risk_flags"])
+        self.assertFalse(contract["permissions"]["read_account_status"])
+        self.assertFalse(contract["permissions"]["monitor_quotes"])
+        self.assertEqual(contract["decision"], "operator_confirm_required")
+
     def test_build_contract_blocks_low_sample_and_stale_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

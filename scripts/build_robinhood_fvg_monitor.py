@@ -30,6 +30,12 @@ MIN_SAMPLE_N = int(os.getenv("FVG_MONITOR_MIN_SAMPLE_N", "5"))
 MIN_FILL_RATE = float(os.getenv("FVG_MONITOR_MIN_FILL_RATE", "0.55"))
 MIN_TRADABILITY = float(os.getenv("FVG_MONITOR_MIN_TRADABILITY", "0.35"))
 ROBINHOOD_MCP_SERVER = os.getenv("ROBINHOOD_MCP_SERVER", "robinhood-trading")
+ROBINHOOD_MCP_AGENT = os.getenv("ROBINHOOD_MCP_AGENT", "code-puppy")
+CODE_PUPPY_CONFIG_DIR = Path(
+    os.getenv("CODE_PUPPY_CONFIG_DIR", "~/.code_puppy")
+).expanduser()
+MCP_REGISTRY_JSON = CODE_PUPPY_CONFIG_DIR / "mcp_registry.json"
+MCP_BINDINGS_JSON = CODE_PUPPY_CONFIG_DIR / "mcp_agent_bindings.json"
 
 
 def utc_now() -> str:
@@ -59,6 +65,74 @@ def read_csv_rows(path: Path) -> list[dict[str, str]]:
         return []
     with path.open("r", encoding="utf-8", newline="") as handle:
         return list(csv.DictReader(handle))
+
+
+def read_json_file(path: Path) -> Any:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+
+
+def lookup_registered_server(registry: Any, server_name: str) -> dict[str, Any]:
+    if not isinstance(registry, dict):
+        return {}
+    direct = registry.get(server_name)
+    if isinstance(direct, dict) and str(direct.get("name", server_name)) == server_name:
+        return direct
+    for key, value in registry.items():
+        if isinstance(value, dict) and (key == server_name or value.get("name") == server_name):
+            return value
+    return {}
+
+
+def robinhood_bridge_status() -> dict[str, Any]:
+    registry = read_json_file(MCP_REGISTRY_JSON)
+    bindings = read_json_file(MCP_BINDINGS_JSON)
+    server = lookup_registered_server(registry, ROBINHOOD_MCP_SERVER)
+    bindings_map = bindings.get("bindings", {}) if isinstance(bindings, dict) else {}
+    agent_bindings = (
+        bindings_map.get(ROBINHOOD_MCP_AGENT, {}) if isinstance(bindings_map, dict) else {}
+    )
+    bound_config = (
+        agent_bindings.get(ROBINHOOD_MCP_SERVER)
+        if isinstance(agent_bindings, dict)
+        else None
+    )
+
+    registered = bool(server)
+    enabled = bool(server.get("enabled")) if registered else False
+    agent_bound = isinstance(bound_config, dict)
+    auto_start = bool(bound_config.get("auto_start")) if agent_bound else False
+
+    status = "ready"
+    reason = "bridge_ready"
+    if not registered:
+        status = "unconfigured"
+        reason = "server_not_registered"
+    elif not enabled:
+        status = "disabled"
+        reason = "server_disabled"
+    elif not agent_bound:
+        status = "unbound"
+        reason = "server_not_bound_to_agent"
+
+    available = status == "ready"
+    return {
+        "server": ROBINHOOD_MCP_SERVER,
+        "agent": ROBINHOOD_MCP_AGENT,
+        "registered": registered,
+        "enabled": enabled,
+        "agent_bound": agent_bound,
+        "auto_start": auto_start,
+        "available": available,
+        "status": status,
+        "reason": reason,
+        "fallback_mode": "mcp_quote_monitoring" if available else "artifact_only_manual_review",
+        "url": server.get("config", {}).get("url") if registered else None,
+    }
 
 
 def table_exists(con: sqlite3.Connection, name: str) -> bool:
@@ -238,6 +312,7 @@ def build_payload() -> dict[str, Any]:
     edge = ranked_edges[0] if ranked_edges else {}
     options = latest_options_context()
     risk = latest_risk_context()
+    bridge_status = robinhood_bridge_status()
     hypothesis = directional_hypothesis(str(event.get("gap_direction", "")))
     decision, reasons = build_decision(event, edge, risk)
 
@@ -322,6 +397,9 @@ def build_payload() -> dict[str, Any]:
             "server": ROBINHOOD_MCP_SERVER,
             "intent": "monitor_fair_value_gap_fill_options_context",
             "mode": "dry_run",
+            "bridge_status": bridge_status,
+            "manual_review_required": not bridge_status["available"],
+            "fallback_mode": bridge_status["fallback_mode"],
             "permitted_actions": [
                 "read_account_status",
                 "read_positions",
@@ -345,6 +423,9 @@ def render_text(payload: dict[str, Any]) -> str:
     hypothesis = payload["directional_hypothesis"]
     options = payload["options_context"]
 
+    handoff = payload["robinhood_mcp_handoff"]
+    bridge = handoff["bridge_status"]
+
     return "\n".join(
         [
             "ROBINHOOD FVG MONITOR",
@@ -367,6 +448,8 @@ def render_text(payload: dict[str, Any]) -> str:
             f"Dealer state: {options.get('dealer_state_hint', 'NA')}",
             "",
             "Robinhood MCP mode: dry_run_monitoring_only",
+            f"Bridge status: {bridge.get('status', 'unknown')} ({bridge.get('reason', 'na')})",
+            f"Fallback mode: {handoff.get('fallback_mode', 'artifact_only_manual_review')}",
             "Orders: BLOCKED unless operator confirms manually.",
         ]
     ) + "\n"

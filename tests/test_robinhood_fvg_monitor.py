@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -37,6 +38,7 @@ class RobinhoodFvgMonitorTests(unittest.TestCase):
             root = Path(tmp)
             outputs = root / "outputs"
             outputs.mkdir()
+            config_dir = root / ".code_puppy"
             db_path = root / "spy_truth.db"
             self._write_csvs(outputs)
             self._seed_db(db_path)
@@ -49,6 +51,9 @@ class RobinhoodFvgMonitorTests(unittest.TestCase):
                 TOP_EDGES_CSV=outputs / "top_gap_fill_edges.csv",
                 OUT_JSON=outputs / "robinhood_fvg_monitor.json",
                 OUT_TXT=outputs / "robinhood_fvg_monitor.txt",
+                CODE_PUPPY_CONFIG_DIR=config_dir,
+                MCP_REGISTRY_JSON=config_dir / "mcp_registry.json",
+                MCP_BINDINGS_JSON=config_dir / "mcp_agent_bindings.json",
             ):
                 payload = monitor.build_payload()
 
@@ -58,8 +63,52 @@ class RobinhoodFvgMonitorTests(unittest.TestCase):
         self.assertIn("place_order", handoff["blocked_actions"])
         self.assertNotIn("place_order", handoff["permitted_actions"])
         self.assertTrue(handoff["operator_confirmation_required_for_orders"])
+        self.assertTrue(handoff["manual_review_required"])
+        self.assertEqual(handoff["bridge_status"]["status"], "unconfigured")
         self.assertEqual(payload["risk_context"]["deployment_state"], "STANDARD")
         self.assertEqual(payload["options_context"]["dealer_state_hint"], "short_gamma")
+
+    def test_bridge_status_reports_disabled_server_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config_dir = root / ".code_puppy"
+            config_dir.mkdir()
+            (config_dir / "mcp_registry.json").write_text(
+                json.dumps(
+                    {
+                        "abc123": {
+                            "name": "robinhood-trading",
+                            "enabled": False,
+                            "config": {"url": "https://agent.robinhood.com/mcp/trading"},
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (config_dir / "mcp_agent_bindings.json").write_text(
+                json.dumps(
+                    {
+                        "bindings": {
+                            "code-puppy": {"robinhood-trading": {"auto_start": True}}
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with patch.multiple(
+                monitor,
+                CODE_PUPPY_CONFIG_DIR=config_dir,
+                MCP_REGISTRY_JSON=config_dir / "mcp_registry.json",
+                MCP_BINDINGS_JSON=config_dir / "mcp_agent_bindings.json",
+            ):
+                status = monitor.robinhood_bridge_status()
+
+        self.assertFalse(status["available"])
+        self.assertTrue(status["registered"])
+        self.assertTrue(status["agent_bound"])
+        self.assertEqual(status["status"], "disabled")
+        self.assertEqual(status["reason"], "server_disabled")
 
     def _write_csvs(self, outputs: Path) -> None:
         self._write_rows(

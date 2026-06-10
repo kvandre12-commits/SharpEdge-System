@@ -24,6 +24,14 @@ The JSON includes:
 - options positioning context
 - directional options watch hypothesis
 - Robinhood MCP handoff metadata
+- bridge status for optional Code Puppy MCP integration
+
+If the local Robinhood MCP bridge is disabled, unbound, or unconfigured, the
+script still emits the monitor artifact. In that case the handoff marks:
+
+- `bridge_status.available = false`
+- `fallback_mode = artifact_only_manual_review`
+- `manual_review_required = true`
 
 ## Safety posture
 
@@ -44,6 +52,9 @@ Blocked MCP actions:
 - cancel order without operator confirmation
 
 Any order path must require explicit operator confirmation.
+
+When the bridge is unavailable, downstream safety contracts downgrade broker
+read/monitor permissions while preserving the artifact for manual review.
 
 ## Why Gemini was removed
 
