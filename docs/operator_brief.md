@@ -10,6 +10,8 @@ into one brief you can read fast.
 
 - `outputs/operator_brief.json`
 - `outputs/operator_brief.txt`
+- `outputs/operator_watchlist.json`
+- `outputs/operator_journal_append.jsonl`
 
 ## Inputs
 
@@ -35,3 +37,20 @@ The brief is operator-facing only.
 - It preserves the existing order block / operator-confirmation posture.
 
 This is a compression layer, not a permission layer.
+
+## Extra MVP artifacts
+
+### Watchlist
+
+`operator_watchlist.json` holds the current setup snapshot with:
+
+- status: `ready_for_review` / `monitor_only` / `blocked`
+- priority
+- key levels and thesis
+- blocker and risk-flag context
+
+### Journal append
+
+`operator_journal_append.jsonl` appends one structured line per distinct setup state.
+Repeated runs with the same source-state fingerprint do not duplicate the latest
+entry, so the pipeline stays append-only without mindless spam.

@@ -100,6 +100,8 @@ Outputs:
 
 - `outputs/operator_brief.json`
 - `outputs/operator_brief.txt`
+- `outputs/operator_watchlist.json`
+- `outputs/operator_journal_append.jsonl`
 
 ## Results Summary
 

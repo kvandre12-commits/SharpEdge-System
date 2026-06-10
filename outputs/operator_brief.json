@@ -9,13 +9,14 @@
     "evidence_quality": 1.0,
     "trade_edge": 0.0
   },
-  "created_ts": "2026-06-10T22:01:14.570463+00:00",
+  "created_ts": "2026-06-10T22:35:47.666165+00:00",
   "focus": {
     "atm_strike": 743.0,
     "dealer_state_hint": "DEFENSIVE",
     "fill_bias": "bullish_gap_fill_watch",
     "gap_direction": "DOWN",
     "gap_fill_level": "737.0499877929688",
+    "gap_session_date": "2026-06-10",
     "option_side_watch": "calls_or_call_spreads",
     "spot": 742.719970703125
   },
