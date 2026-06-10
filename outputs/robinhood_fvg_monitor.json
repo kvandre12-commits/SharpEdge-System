@@ -1,5 +1,5 @@
 {
-  "created_ts": "2026-06-10T18:23:59.296486+00:00",
+  "created_ts": "2026-06-10T22:01:14.465906+00:00",
   "decision": "no_trade",
   "directional_hypothesis": {
     "fill_bias": "bullish_gap_fill_watch",
@@ -74,7 +74,22 @@
       "replace_order",
       "cancel_order_without_operator_confirmation"
     ],
+    "bridge_status": {
+      "agent": "code-puppy",
+      "agent_bound": false,
+      "auto_start": false,
+      "available": false,
+      "enabled": false,
+      "fallback_mode": "artifact_only_manual_review",
+      "reason": "server_disabled",
+      "registered": true,
+      "server": "robinhood-trading",
+      "status": "disabled",
+      "url": "https://agent.robinhood.com/mcp/trading"
+    },
+    "fallback_mode": "artifact_only_manual_review",
     "intent": "monitor_fair_value_gap_fill_options_context",
+    "manual_review_required": true,
     "mode": "dry_run",
     "operator_confirmation_required_for_orders": true,
     "permitted_actions": [

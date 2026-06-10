@@ -86,6 +86,21 @@ OPTIONS_POSITIONING_FORCE_REBUILD=1 DTE_MIN=0 DTE_MAX=1 \
   python scripts/aggregate_options_positioning_metrics.py
 ```
 
+## Operator Brief MVP
+
+The operator brief is a thin compression layer over the existing local-only
+artifacts. It gives one fast stand-down / monitor / review summary without
+changing the safety contract.
+
+```bash
+python scripts/agents/operator_brief.py
+```
+
+Outputs:
+
+- `outputs/operator_brief.json`
+- `outputs/operator_brief.txt`
+
 ## Results Summary
 
 | Metric | Value |

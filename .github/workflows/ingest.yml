@@ -158,6 +158,11 @@ jobs:
         run: |
           python scripts/agents/agent_v1_decision.py || echo "WARN: agentic AI v1 contract degraded" >> outputs/health/warnings.log
 
+      - name: Build operator brief MVP
+        continue-on-error: true
+        run: |
+          python scripts/agents/operator_brief.py || echo "WARN: operator brief degraded" >> outputs/health/warnings.log
+
       - name: Commit updated DB + outputs
         continue-on-error: true
         run: |
