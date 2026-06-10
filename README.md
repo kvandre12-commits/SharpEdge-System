@@ -102,6 +102,17 @@ Outputs:
 - `outputs/operator_brief.txt`
 - `outputs/operator_watchlist.json`
 - `outputs/operator_journal_append.jsonl`
+- `outputs/operator_session_review.json`
+- `outputs/operator_session_review.txt`
+- `outputs/morning_open_dashboard.json`
+- `outputs/morning_open_dashboard.txt`
+
+Extra operator artifacts:
+
+```bash
+python scripts/agents/operator_session_review.py
+python scripts/agents/morning_open_dashboard.py
+```
 
 ## Results Summary
 

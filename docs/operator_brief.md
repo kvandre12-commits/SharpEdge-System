@@ -54,3 +54,23 @@ This is a compression layer, not a permission layer.
 `operator_journal_append.jsonl` appends one structured line per distinct setup state.
 Repeated runs with the same source-state fingerprint do not duplicate the latest
 entry, so the pipeline stays append-only without mindless spam.
+
+## Follow-on artifacts
+
+### Session review
+
+`python scripts/agents/operator_session_review.py`
+
+Writes:
+
+- `outputs/operator_session_review.json`
+- `outputs/operator_session_review.txt`
+
+### Morning open dashboard
+
+`python scripts/agents/morning_open_dashboard.py`
+
+Writes:
+
+- `outputs/morning_open_dashboard.json`
+- `outputs/morning_open_dashboard.txt`

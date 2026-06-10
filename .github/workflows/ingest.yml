@@ -163,6 +163,16 @@ jobs:
         run: |
           python scripts/agents/operator_brief.py || echo "WARN: operator brief degraded" >> outputs/health/warnings.log
 
+      - name: Build operator session review
+        continue-on-error: true
+        run: |
+          python scripts/agents/operator_session_review.py || echo "WARN: operator session review degraded" >> outputs/health/warnings.log
+
+      - name: Build morning open dashboard
+        continue-on-error: true
+        run: |
+          python scripts/agents/morning_open_dashboard.py || echo "WARN: morning open dashboard degraded" >> outputs/health/warnings.log
+
       - name: Commit updated DB + outputs
         continue-on-error: true
         run: |
