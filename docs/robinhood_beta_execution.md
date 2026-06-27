@@ -41,3 +41,10 @@ It still blocks:
 Humans do not scale review and compounding cleanly by memory and manual clicks
 alone. The beta layer gives the AI a structured Robinhood-facing handoff while
 keeping live authority behind explicit approval gates.
+
+## Related auth bootstrap
+
+A stdlib-only mobile CLI PKCE example lives here:
+
+- `docs/robinhood_mobile_pkce_cli.md`
+- `scripts/utils/robinhood_pkce_mobile_cli_example.py`

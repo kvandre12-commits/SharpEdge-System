@@ -162,6 +162,14 @@ Design notes:
 
 - `docs/operator_breadcrumbs.md`
 - `docs/robinhood_beta_execution.md`
+- `docs/robinhood_mobile_pkce_cli.md`
+
+Robinhood mobile CLI PKCE example:
+
+```bash
+python scripts/utils/robinhood_pkce_mobile_cli_example.py init
+python scripts/utils/robinhood_pkce_mobile_cli_example.py exchange
+```
 
 ## Results
 
