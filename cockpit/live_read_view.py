@@ -717,14 +717,17 @@ def render_permission_section(
         f"{likely_text}"
         f'<div style="color:#adbac7;font-size:11px;margin-top:4px;{WRAP}">{_esc(reach["reason"])}</div></div>'
         f"{location_strip}"
-        f'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:10px">'
+        f'<details class="diagnostic-details">'
+        f'<summary>Authority input diagnostics ({len(rows)})</summary>'
+        f'<div class="diagnostic-table-wrap">'
+        f'<table class="diagnostic-table">'
         f'<tr style="color:{MUTE};font-size:10px;text-transform:uppercase">'
         f'<th style="padding:3px 8px;text-align:left;font-weight:normal">Authority Input</th>'
         f'<th style="padding:3px 8px;text-align:right;font-weight:normal">Diagnostic Score</th>'
         f'<th style="padding:3px 8px;text-align:center;font-weight:normal">Phase</th>'
         f'<th style="padding:3px 8px;text-align:left;font-weight:normal">Reason</th></tr>'
-        f"{''.join(rows)}</table>"
-        f"{supporting_summary}"
+        f"{''.join(rows)}</table></div>"
+        f"{supporting_summary}</details>"
         f"{packet_details}</div>"
     )
 
@@ -1295,6 +1298,25 @@ def render_live_read_html(
         )
     day_color = GREEN if pa.get("day_chg", 0) >= 0 else RED
     page_refresh_seconds = _page_refresh_seconds()
+    read_cards = "".join(cards)
+    deep_context = (
+        render_dealer_positioning_block(dealer_positioning)
+        + render_macro_overlay_block(macro_overlay)
+        + render_regime_read_block(regime_read)
+        + render_gap_fill_edge_block(gap_fill_edge)
+        + render_historical_refill_context_block(historical_refill_context)
+        + active_setup_level_badge(setups)
+        + render_transition_pressure_block(transition_pressure)
+        + render_volume_weighted_rsi_block(pa)
+        + render_timeframe_agreement_block(timeframe_agreement)
+        + render_level_state_block(level_states or {})
+        + render_line_authority_block(line_authority or {})
+        + weekly_context_section(weekly_context)
+        + monthly_context_section(monthly_context)
+        + '<h3 style="font-size:14px;color:#7d8590;margin:14px 0 4px">'
+        + "SETUPS / DAY-TYPE TEXTURE</h3>"
+        + setup_section(setups)
+    )
     return f"""<!DOCTYPE html><html><head><meta charset=\"utf-8\">
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
 <meta http-equiv=\"refresh\" content=\"{page_refresh_seconds}\">
@@ -1318,8 +1340,20 @@ setTimeout(() => {{
   window.location.replace(next.toString());
 }}, {page_refresh_seconds * 1000});
 </script>
-<title>SharpEdge Cockpit</title></head>
-<body style=\"margin:0;min-height:100vh;overflow-x:auto;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior-y:contain;background:#0d1117;color:#e6edf3;font-family:monospace\">
+<title>SharpEdge Cockpit</title>
+<style>
+body {{ margin:0; min-height:100vh; overflow-x:hidden; overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; overscroll-behavior-y:contain; background:#0d1117; color:#e6edf3; font-family:monospace; }}
+.diagnostic-details, .deep-context {{ margin-top:10px; border:1px solid #30363d; border-radius:4px; background:#0d1117; }}
+.diagnostic-details > summary, .deep-context > summary {{ cursor:pointer; padding:10px; color:#8b949e; font-size:12px; font-weight:bold; letter-spacing:.04em; }}
+.diagnostic-table-wrap {{ overflow-x:auto; padding:0 8px 8px; }}
+.diagnostic-table {{ width:100%; min-width:680px; border-collapse:collapse; font-size:12px; }}
+.deep-context-body {{ padding:0 10px 10px; }}
+@media (max-width:640px) {{
+  main {{ padding:10px 10px 24px !important; }}
+  .diagnostic-details > summary, .deep-context > summary {{ font-size:11px; }}
+}}
+</style></head>
+<body>
 <main style=\"padding:12px 12px 28px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere\">
 <div style=\"display:flex;justify-content:space-between;align-items:baseline\">
 <h2 style=\"margin:0;font-size:18px\">SharpEdge Live Read - SPY</h2>
@@ -1333,6 +1367,8 @@ setTimeout(() => {{
 {render_confluence_zones_block(confluence_zones)}
 {render_confluence_audit_block(confluence_audit)}
 {render_chart(chart_svg_inline)}\n{render_candle_coach_block(candle_coach)}
+<h3 style=\"font-size:14px;color:#e6edf3;margin:14px 0 4px\">THE READ</h3>
+{read_cards}
 {render_event_radar_block(event_radar)}
 {render_post_apple_rotation_block(post_apple_rotation)}
 {render_auction_context_block(auction_context)}
@@ -1342,25 +1378,10 @@ setTimeout(() => {{
 (primary authority lane)</h3>
 {render_permission_section(permission or {}, pa, op, micro or {}, magnitude or {}, gp or {}, setups, permission_trend or {})}
 {render_under_hood_audit_block(permission=permission or {}, permission_trend=permission_trend or {}, decision_receipt=decision_receipt or {}, transition_pressure=transition_pressure, auction_context=auction_context, open_resolution=open_resolution, dealer_positioning=dealer_positioning, regime_read=regime_read, gap_fill_edge=gap_fill_edge)}
-{render_dealer_positioning_block(dealer_positioning)}
-{render_macro_overlay_block(macro_overlay)}
-{render_regime_read_block(regime_read)}
-{render_gap_fill_edge_block(gap_fill_edge)}
-{render_historical_refill_context_block(historical_refill_context)}
-{active_setup_level_badge(setups)}
-{render_transition_pressure_block(transition_pressure)}
-{render_volume_weighted_rsi_block(pa)}
-{render_timeframe_agreement_block(timeframe_agreement)}
-{render_level_state_block(level_states or {})}
-{render_line_authority_block(line_authority or {})}
-{weekly_context_section(weekly_context)}
-{monthly_context_section(monthly_context)}
-<h3 style=\"font-size:14px;color:#7d8590;margin:14px 0 4px\">SETUPS / DAY-TYPE TEXTURE
-(failed breaks + exhaustion + compression; day-type is evidence under the inherited auction above)</h3>
-{setup_section(setups)}
-<h3 style=\"font-size:14px;color:#7d8590;margin:14px 0 4px\">THE READ
-(context)</h3>
-{"".join(cards)}
+<details class=\"deep-context\">
+<summary>DEEP CONTEXT — levels, timeframe, weekly/monthly maps</summary>
+<div class=\"deep-context-body\">{deep_context}</div>
+</details>
 <p style=\"color:#484f58;font-size:11px;margin-top:14px\">Free data (Yahoo 1m + CBOE delayed options). Decision support only - you own every trade.</p>
 </main></body></html>"""
 

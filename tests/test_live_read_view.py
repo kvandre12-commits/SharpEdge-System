@@ -574,8 +574,9 @@ def test_render_html_embeds_new_live_read_sections():
     assert "SharpEdge Live Read - SPY" in html
     assert "<main " in html
     assert "</main>" in html
+    assert "overflow-x:hidden" in html
+    assert 'class="diagnostic-table-wrap"' in html
     assert "overflow-x:auto" in html
-    assert "overflow-x:hidden" not in html
     assert 'http-equiv="refresh" content="10"' in html
     assert "auto 10s" in html
     assert "SETUP CONVICTION" in html
@@ -589,6 +590,9 @@ def test_render_html_embeds_new_live_read_sections():
     assert "EDGE TOKEN ENGINE" not in html
     assert "Execution state packet details (debug)" in html
     assert "EXECUTION STATE PACKETS" in html
+    assert 'class="diagnostic-details"' in html
+    assert "Authority input diagnostics (" in html
+    assert 'class="deep-context"' in html
     assert "ACCEPTANCE STATE" in html
     assert "DEALER STATE" in html
     assert "TODAY'S LIVE BATTLEFIELD + EXECUTION SPINE" in html
@@ -610,6 +614,9 @@ def test_render_html_embeds_new_live_read_sections():
     )
     assert html.index("TODAY'S LIVE BATTLEFIELD + EXECUTION SPINE") < html.index(
         "WEEKLY CONTEXT"
+    )
+    assert html.index("THE READ") < html.index(
+        "TODAY'S LIVE BATTLEFIELD + EXECUTION SPINE"
     )
 
 
