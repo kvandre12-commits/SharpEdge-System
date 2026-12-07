@@ -49,10 +49,26 @@ def _acceptance_state_from_facts(facts: dict[str, Any]) -> dict[str, Any]:
 def _event_state(
     role: str, facts: dict[str, Any], close_relation: str, acceptance: str
 ) -> str:
+    # Base-side failed-break detection runs ahead of (and independent of) the
+    # nominal role. The reclaim/reject facts are already base-side gated in
+    # level_interaction_facts, so whichever is present reflects a real trap.
+    # When both are present (price oscillated through the level) the fresher
+    # one wins. This is what fixes failed breakdowns being mislabelled as
+    # failed breakouts once price crosses a level.
+    reclaim_age = facts.get("bars_since_reclaim_above_level")
+    reject_age = facts.get("bars_since_reject_below_level")
+    reclaim_live = isinstance(reclaim_age, int) and bool(
+        facts.get("failed_breakdown_base_ok")
+    )
+    reject_live = isinstance(reject_age, int) and bool(
+        facts.get("failed_breakout_base_ok")
+    )
+    if reclaim_live and (not reject_live or reclaim_age <= reject_age):
+        return "failed_break_reclaimed"
+    if reject_live:
+        return "failed_break_rejected"
+
     if role == "support":
-        reclaim_age = facts.get("bars_since_reclaim_above_level")
-        if isinstance(reclaim_age, int):
-            return "failed_break_reclaimed"
         if close_relation == "below" and facts.get("recent_breach_below"):
             return "lost_support"
         if close_relation == "at_level":
@@ -62,9 +78,6 @@ def _event_state(
         return "support_in_play"
 
     if role == "resistance":
-        reject_age = facts.get("bars_since_reject_below_level")
-        if isinstance(reject_age, int):
-            return "failed_break_rejected"
         if close_relation == "above" and facts.get("recent_breach_above"):
             return "accepted_above_resistance"
         if close_relation == "at_level":
@@ -83,9 +96,11 @@ def _event_state(
 
 
 def _failed_break_candidate(role: str, event_state: str) -> str | None:
-    if role == "support" and event_state == "failed_break_reclaimed":
+    # Candidate follows the event (base-side truth), not the nominal name, so a
+    # level like PDH that price has crossed can still show FAILED BREAKDOWN.
+    if event_state == "failed_break_reclaimed":
         return "FAILED BREAKDOWN"
-    if role == "resistance" and event_state == "failed_break_rejected":
+    if event_state == "failed_break_rejected":
         return "FAILED BREAKOUT"
     return None
 

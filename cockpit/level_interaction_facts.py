@@ -118,6 +118,45 @@ def _first_close_below_level(
     return None
 
 
+def _has_close_above_before(
+    bars: list[tuple[Any, ...]] | list[list[Any]],
+    level_price: float,
+    before_index: int | None,
+) -> bool:
+    """True if price closed ABOVE the level before ``before_index``.
+
+    This is the ``base side`` test for a failed BREAKDOWN: a genuine bear trap
+    requires price to have been holding above the level before it stabbed
+    below and reclaimed. Without this, a clean breakout rising from a lower
+    base would be mislabelled a failed breakdown.
+    """
+    if before_index is None:
+        return False
+    for index in range(0, min(int(before_index), len(bars))):
+        if float(bars[index][4]) > level_price:
+            return True
+    return False
+
+
+def _has_close_below_before(
+    bars: list[tuple[Any, ...]] | list[list[Any]],
+    level_price: float,
+    before_index: int | None,
+) -> bool:
+    """True if price closed BELOW the level before ``before_index``.
+
+    The ``base side`` test for a failed BREAKOUT: a genuine bull trap requires
+    price to have been holding below the level before it poked above and was
+    rejected back below.
+    """
+    if before_index is None:
+        return False
+    for index in range(0, min(int(before_index), len(bars))):
+        if float(bars[index][4]) < level_price:
+            return True
+    return False
+
+
 def _consecutive_close_count_from_end(
     bars: list[tuple[Any, ...]] | list[list[Any]],
     level_price: float,
@@ -186,6 +225,8 @@ def level_interaction_facts(
         "breach_below_depth_pct": None,
         "reclaim_above_level_index": None,
         "bars_since_reclaim_above_level": None,
+        "failed_breakdown_base_ok": False,
+        "failed_breakout_base_ok": False,
         "closes_above_count": 0,
         "closes_below_count": 0,
         "closes_at_level_count": 0,
@@ -228,6 +269,21 @@ def level_interaction_facts(
         bars,
         level_price,
         start_index=breach_above_latest_index,
+    )
+    # Base-side flags for failed-break classification ONLY. The raw reclaim /
+    # reject indices above keep their generic "crossed back over the level"
+    # meaning (consumed by e.g. VWAP line authority, which reclaims from below
+    # with no base requirement). A failed BREAKDOWN (bear trap) additionally
+    # requires price to have been established ABOVE the level before the stab
+    # below; a failed BREAKOUT (bull trap) requires an established base BELOW
+    # before the poke above. These flags are what the level-state engine gates
+    # the failed-break event on, so a level price has crossed (e.g. PDH now
+    # acting as support) is read correctly instead of by its static name.
+    failed_breakdown_base_ok = _has_close_above_before(
+        bars, level_price, breach_below_latest_index
+    )
+    failed_breakout_base_ok = _has_close_below_before(
+        bars, level_price, breach_above_latest_index
     )
     close_counts = _count_recent_close_relations(
         bars,
@@ -297,6 +353,8 @@ def level_interaction_facts(
                 if reclaim_above_level_index is not None
                 else None
             ),
+            "failed_breakdown_base_ok": failed_breakdown_base_ok,
+            "failed_breakout_base_ok": failed_breakout_base_ok,
             "closes_above_count": close_counts["closes_above_count"],
             "closes_below_count": close_counts["closes_below_count"],
             "closes_at_level_count": close_counts["closes_at_level_count"],
