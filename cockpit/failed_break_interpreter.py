@@ -115,10 +115,18 @@ def collect_failed_break_events(
     ordered_names = tuple(level_order or packets.keys())
     events: list[dict[str, Any]] = []
     for name in ordered_names:
-        packet = packets.get(name)
-        if name in SUPPORT_LEVELS:
+        packet = packets.get(name) or {}
+        event_state = packet.get("event_state")
+        # Route by the engine's base-side event, not the level's static name,
+        # so a crossed level (e.g. PDH acting as support) is read correctly.
+        # Fall back to name routing only for legacy packets with no event_state.
+        if event_state == "failed_break_reclaimed":
             event = _support_failed_break_event(packet, recent_bars=recent_bars)
-        elif name in RESISTANCE_LEVELS:
+        elif event_state == "failed_break_rejected":
+            event = _resistance_failed_break_event(packet, recent_bars=recent_bars)
+        elif event_state is None and name in SUPPORT_LEVELS:
+            event = _support_failed_break_event(packet, recent_bars=recent_bars)
+        elif event_state is None and name in RESISTANCE_LEVELS:
             event = _resistance_failed_break_event(packet, recent_bars=recent_bars)
         else:
             event = None
