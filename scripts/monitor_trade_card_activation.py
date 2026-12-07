@@ -14,6 +14,7 @@ import json
 import subprocess
 import time
 import urllib.request
+import sys
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -23,6 +24,8 @@ from send_trade_card_to_discord import send as send_discord
 
 ET = ZoneInfo("America/New_York")
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "cockpit"))
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 SYMBOLS = ("SPY", "QQQ", "NVDA", "SMH")
 
@@ -297,7 +300,59 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     temp.replace(path)
 
 
+def derive_levels_from_bars(
+    daily_bars: list[dict[str, Any]],
+    intraday_rows: list[dict[str, Any]],
+    today_iso: str,
+) -> tuple[float, float, float, float | None]:
+    """(PDL, PDC, PDH, downside_intermediate) from data -- NO hardcoded day.
+
+    Reuses the single source of truth in trade_card_levels so the live monitor
+    and the fresh-card generator can never disagree on how levels are derived.
+    """
+    from trade_card_levels import build_reference_map
+
+    ref = build_reference_map(daily_bars, intraday_rows, today_iso)
+    return ref["PDL"], ref["PDC"], ref["PDH"], ref["downside_intermediate"]
+
+
+def fetch_and_derive_levels(
+    symbol: str, today_iso: str, *, timeout: int = 20
+) -> tuple[float, float, float, float | None]:
+    import market_data_sources as mds
+    from trade_card_levels import parse_daily_bars
+
+    daily = parse_daily_bars(
+        mds.fetch_yahoo_chart_result(symbol, interval="1d", range_="1mo", timeout=timeout)
+    )
+    intraday, _src = mds.fetch_yahoo_full_day_1m_rows(symbol, timeout=timeout)
+    intraday = [r for r in intraday if r.get("date") in (None, today_iso)]
+    return derive_levels_from_bars(daily, intraday, today_iso)
+
+
+def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
+    """Fill date / levels / output paths. Date defaults to today ET; any level
+    not explicitly passed is auto-derived from data (fixes the frozen-day
+    hardcode that made every run re-judge the tape against one stale session).
+    """
+    args.date = (args.date or "").strip() or dt.datetime.now(ET).date().isoformat()
+    if None in (args.pdl, args.pdc, args.pdh, args.downside_intermediate):
+        pdl, pdc, pdh, dsi = fetch_and_derive_levels("SPY", args.date)
+        args.pdl = args.pdl if args.pdl is not None else pdl
+        args.pdc = args.pdc if args.pdc is not None else pdc
+        args.pdh = args.pdh if args.pdh is not None else pdh
+        args.downside_intermediate = (
+            args.downside_intermediate if args.downside_intermediate is not None else dsi
+        )
+    if not args.output:
+        args.output = f"outputs/{args.date}_trade_card_live.json"
+    if not args.state:
+        args.state = f"outputs/{args.date}_trade_card_monitor_state.json"
+    return args
+
+
 def run(args: argparse.Namespace) -> None:
+    args = resolve_args(args)
     state_path = Path(args.state)
     output_path = Path(args.output)
     while True:
@@ -353,16 +408,19 @@ def run(args: argparse.Namespace) -> None:
 
 def parser() -> argparse.ArgumentParser:
     out = argparse.ArgumentParser(description=__doc__)
-    out.add_argument("--date", default="2026-12-04")
-    out.add_argument("--pdl", type=float, default=736.75)
-    out.add_argument("--pdc", type=float, default=738.86)
-    out.add_argument("--pdh", type=float, default=741.32)
-    out.add_argument("--downside-intermediate", type=float, default=732.50)
+    out.add_argument("--date", default="", help="YYYY-MM-DD (default: today ET)")
+    out.add_argument("--pdl", type=float, default=None, help="auto-derived if omitted")
+    out.add_argument("--pdc", type=float, default=None, help="auto-derived if omitted")
+    out.add_argument("--pdh", type=float, default=None, help="auto-derived if omitted")
+    out.add_argument(
+        "--downside-intermediate", type=float, default=None,
+        help="auto-derived (overnight balance high) if omitted",
+    )
     out.add_argument("--interval", type=int, default=60)
     out.add_argument("--notification-id", type=int, default=12042026)
     out.add_argument("--discord", action="store_true")
-    out.add_argument("--state", default="outputs/2026-12-04_trade_card_monitor_state.json")
-    out.add_argument("--output", default="outputs/2026-12-04_trade_card_live.json")
+    out.add_argument("--state", default="", help="default: outputs/<date>_trade_card_monitor_state.json")
+    out.add_argument("--output", default="", help="default: outputs/<date>_trade_card_live.json")
     out.add_argument("--episode-db", default=str(ROOT / "data" / "spy_truth.db"))
     out.add_argument("--once", action="store_true")
     out.add_argument("--wake-lock", action="store_true")

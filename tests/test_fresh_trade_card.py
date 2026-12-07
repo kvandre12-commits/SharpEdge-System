@@ -78,26 +78,55 @@ def test_stale_premarket_from_another_day_is_not_used():
     assert ref["bull_gate"] == ref["PDL"]  # falls back to PDL, no stale gate
 
 
-def test_build_signal_from_trade_card():
+def test_build_signal_matches_widget_schema():
     signal = build_signal_from_trade_card(_card())
     assert signal["schema"] == "sharpedge.signal.v1"
+    assert signal["ts"] == "2026-12-04T09:35:00-05:00"
     assert signal["spot"] == 734.0
-    assert signal["day_chg_pct"] == -0.658
+    assert signal["day_chg"] == -0.658
+    assert signal["vwap"] == 734.5
     assert signal["reference_levels"] == {
         "PDH": 741.32, "PDL": 736.75, "PDC": 738.86, "ORH": None, "ORL": None,
     }
-    assert signal["micro"]["bull_gate"] == 737.44
-    assert signal["micro"]["overnight_balance_high"] == 732.50
-    assert signal["micro"]["vwap"] == 734.5
+    # channel hi/lo = premarket hi/lo (the exact field names the widget reads)
+    assert signal["micro"] == {"ch_hi": 737.44, "ch_lo": 729.69}
 
     # A fresh pre-confirmation plan is non-actionable.
-    assert signal["bias"] == "NEUTRAL"
-    assert signal["trade_permission"]["gate"] == "CAUTION"
-    assert signal["trade_permission"]["warnings"]  # stand-down list carried
+    tp = signal["trade_permission"]
+    assert tp["trade_gate"] == "BLOCK"
+    assert tp["bias"] == "NEUTRAL" and tp["trade_permission_score"] == 0
+    assert tp["warning_reasons"]  # stand-down list carried
 
-    assert signal["target_plan"]["upside"] == [738.86, 741.32]
-    assert signal["target_plan"]["downside"] == [732.50, 729.69]
+    assert signal["decision_receipt"]["gate"] == "BLOCK"
+    assert "738.86" in signal["target_plan"]["likely_travel"]
 
-    names = [c["name"] for c in signal["setup_cards"]]
-    assert names == ["BULL REPAIR", "BEAR CONTINUATION"]
-    assert signal["setup_cards"][0]["objectives"] == [738.86, 741.32]
+    cards = {c["tag"]: c for c in signal["setup_cards"]}
+    assert set(cards) == {"BULL REPAIR", "BEAR CONTINUATION"}
+    assert cards["BULL REPAIR"]["bias"] == "CALLS"
+    assert cards["BEAR CONTINUATION"]["bias"] == "PUTS"
+
+    # Must carry every top-level key the viewer dereferences.
+    for key in (
+        "ts", "spot", "day_chg", "vwap", "reference_levels", "micro",
+        "setup_tag", "trade_permission", "target_plan", "setup_cards",
+        "decision_receipt", "source_freshness", "provenance",
+    ):
+        assert key in signal, f"missing widget key: {key}"
+
+
+def test_build_signal_handles_missing_premarket():
+    # Weekend / pre-open: no premarket -> rails are None but the packet is still
+    # well-formed (no 'None' leaking into number fields; strings show n/a).
+    bars = [
+        {"date": "2026-12-03", "high": 741.32, "low": 736.75, "close": 738.86},
+        {"date": "2026-12-06", "high": 739.0, "low": 731.0, "close": 733.0},
+    ]
+    card = assemble_card(
+        bars, [], "2026-12-06",
+        generated_at="2026-12-06T08:00:00-05:00", spot=723.3,
+    )
+    signal = build_signal_from_trade_card(card)
+    assert signal["micro"] == {"ch_hi": None, "ch_lo": None}
+    assert signal["reference_levels"]["PDL"] == 736.75
+    assert "n/a" in signal["target_plan"]["likely_travel"]  # downside rail absent
+    assert signal["trade_permission"]["trade_gate"] == "BLOCK"
