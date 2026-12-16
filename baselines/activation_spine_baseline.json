@@ -1,0 +1,8 @@
+{
+  "bytes": 20352,
+  "frozen_at": "2026-12-16T10:53:28.483860-05:00",
+  "note": "Canonical activation spine restored to baseline (no WATCH coupling). Any change to this file must be a deliberate, reviewed strategy decision.",
+  "path": "scripts/monitor_trade_card_activation.py",
+  "schema": "sharpedge.activation_spine_baseline.v1",
+  "sha256": "68278c930e1c026a748d53b8462e322d324a933cc6bcef7789e741be456a242c"
+}
