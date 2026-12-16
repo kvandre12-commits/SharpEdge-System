@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from accounting import ledger as accounting_ledger
 from watch_observer import ledger, notify
 from watch_observer.observer import observe
 
@@ -72,6 +73,17 @@ def tick(args: argparse.Namespace, now: dt.datetime) -> dict:
         {**observation, "delivery": delivery, "ledger_recorded_at": now.astimezone(ET).isoformat()},
     )
     ledger.save_state(Path(args.state), ledger.record_notified(state, sig, observation, delivery))
+    # Mirror into the isolated accounting ledger (watch_observations class).
+    accounting_ledger.append_entry(
+        Path(args.accounting_root),
+        "watch_observations",
+        event_id=sig,
+        session_date=observation["session_date"],
+        source_ref=str(args.ledger),
+        summary=f"{observation['state']} {observation.get('setup_tag')} conv {observation.get('setup_conviction_score')}",
+        payload={"authority": "none", "direction": observation.get("direction"), "delivery": delivery.get("channel")},
+        now=now,
+    )
     return {"fired": True, "delivery": delivery, "observation": observation}
 
 
@@ -105,6 +117,7 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--ledger", default=str(DEFAULT_LEDGER))
     out.add_argument("--state", default=str(DEFAULT_STATE))
     out.add_argument("--latest", default=str(DEFAULT_LATEST))
+    out.add_argument("--accounting-root", default=str(ROOT / "outputs"))
     out.add_argument("--notification-id", type=int, default=16122026)
     out.add_argument("--discord", action="store_true")
     out.add_argument("--dry-run", action="store_true")

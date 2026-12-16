@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from accounting import ledger as accounting_ledger
 from opex_observer.model import (
     ObservationClock,
     build_observation,
@@ -78,6 +79,19 @@ def collect(args: argparse.Namespace) -> int:
         raw_sha256=raw_digest,
     )
     archive_path = write_immutable_json(args.data_root, "observations", observation)
+    accounting_ledger.append_entry(
+        args.output_root,
+        "opex_research",
+        event_id=archive_path.stem,
+        session_date=observation["observation"]["observation_session"],
+        source_ref=str(archive_path),
+        summary=(
+            f"OPEX {observation['symbol']} exp {observation['expiration']['date']} "
+            f"pin {observation['exposure'].get('candidate_pin')} "
+            f"eligible={observation['observation']['primary_study_eligible']}"
+        ),
+        payload={"authority": "none", "research_only": True},
+    )
     output_dir = args.output_root / "opex_observer"
     atomic_write_json(output_dir / "card_latest.json", observation)
     atomic_write_text(output_dir / "card_latest.txt", render_card(observation))
