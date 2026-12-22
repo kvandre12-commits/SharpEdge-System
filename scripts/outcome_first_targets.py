@@ -22,6 +22,14 @@ from __future__ import annotations
 
 PRIMARY_R_MULTIPLE = 1.0
 
+# v1.1 hardening (2026-12-22, outcome-first skill cycle): the contract id
+# stamped on every episode record so future audits know which ruler graded
+# it, and the predeclared R-ladder reported alongside the primary race.
+# Rungs are a measuring convention fixed BEFORE data — never tune on samples.
+OUTCOME_CONTRACT_ID = "1R.v1"
+R_LADDER = (0.5, 1.0, 1.5, 2.0)
+DEGENERATE_RISK_FRACTION = 0.25
+
 
 def _num(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -59,3 +67,26 @@ def outcome_first_targets(direction: str, reference, invalidation, structural=()
             if level not in out:
                 out.append(level)
     return out
+
+
+def ladder_targets(direction: str, reference, invalidation, *, rungs=R_LADDER):
+    """{rung: price} for the predeclared R-ladder; empty if no usable risk."""
+    return {
+        rung: price
+        for rung in rungs
+        if (price := primary_target(direction, reference, invalidation, r_multiple=rung)) is not None
+    }
+
+
+def is_degenerate_risk(reference, invalidation, typical_5m_range):
+    """True when the card's risk is tiny vs typical 5m range (diagnostic only).
+
+    Predeclared rule (hardening brief, 2026-12-22): risk < 0.25 * median 5m
+    range of the session so far. Returns None (UNKNOWN) when any input is
+    unusable — never coerced to False. A flag NEVER suppresses grading;
+    it only marks the race as noise-dominated on reports.
+    """
+    ref, inv, rng = _num(reference), _num(invalidation), _num(typical_5m_range)
+    if ref is None or inv is None or rng is None or rng <= 0:
+        return None
+    return abs(ref - inv) < DEGENERATE_RISK_FRACTION * rng

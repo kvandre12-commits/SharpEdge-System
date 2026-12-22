@@ -14,6 +14,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
+from outcome_first_targets import OUTCOME_CONTRACT_ID, R_LADDER
+from outcome_first_targets import is_degenerate_risk as _is_degenerate_risk
+from outcome_first_targets import ladder_targets as _ladder_targets
 from outcome_first_targets import primary_target as _outcome_primary_target
 
 SCHEMA = """
@@ -30,6 +33,9 @@ CREATE TABLE IF NOT EXISTS signal_episodes (
     reference_price REAL NOT NULL,
     target_price REAL,
     invalidation_price REAL,
+    outcome_contract TEXT,
+    ladder_json TEXT,
+    risk_degenerate INTEGER,
     reason TEXT NOT NULL,
     evidence_json TEXT NOT NULL,
     context_json TEXT NOT NULL,
@@ -85,7 +91,25 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
+    _migrate_hardening_columns(con)
     return con
+
+
+# v1.1 hardening (2026-12-22): additive columns only. Pre-existing rows keep
+# NULLs — they were recorded before the contract stamp existed and must
+# never be retro-stamped as "1R.v1". Existing columns/grades untouched.
+_HARDENING_COLUMNS = (
+    ("signal_episodes", "outcome_contract", "TEXT"),
+    ("signal_episodes", "ladder_json", "TEXT"),
+    ("signal_episodes", "risk_degenerate", "INTEGER"),
+)
+
+
+def _migrate_hardening_columns(con: sqlite3.Connection) -> None:
+    for table, column, decl in _HARDENING_COLUMNS:
+        have = {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
 
 def _iso(value: dt.datetime) -> str:
@@ -164,13 +188,14 @@ def record_episode(
         INSERT OR IGNORE INTO signal_episodes (
             session_date, symbol, setup_type, state, direction, observed_at,
             source_at, source_age_seconds, reference_price, target_price,
-            invalidation_price, reason, evidence_json, context_json, semantic_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            invalidation_price, outcome_contract, reason, evidence_json, context_json, semantic_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             observed.date().isoformat(), symbol, setup_type, card.get("state", "unknown"),
             direction, _iso(observed), _iso(source_at) if source_at else None, source_age,
             float(reference), target, float(invalidation) if invalidation is not None else None,
+            OUTCOME_CONTRACT_ID,
             str(card.get("reason", "")), json.dumps(card.get("evidence"), sort_keys=True),
             json.dumps(context, sort_keys=True), fingerprint,
         ),
@@ -233,6 +258,69 @@ def _first_hit(
             if invalid_hit:
                 invalidation_at = row["time"]
     return target_at, invalidation_at
+
+
+def _median_5m_range_before(market_rows: list[dict[str, Any]], observed: dt.datetime) -> float | None:
+    """Median completed-5m range of the session so far (hardening brief rule).
+
+    UNKNOWN (None) with fewer than 6 completed 5m bars before observation.
+    Only bars fully completed at/before `observed` count — activation-
+    evaluated 5m closes in the monitor use the same completed-bar rule.
+    """
+    import statistics
+
+    buckets: dict[dt.datetime, list[dict[str, Any]]] = {}
+    for row in market_rows:
+        if row["time"] >= observed:
+            continue
+        stamp = row["time"].replace(minute=(row["time"].minute // 5) * 5, second=0, microsecond=0)
+        buckets.setdefault(stamp, []).append(row)
+    ranges = []
+    for stamp, group in sorted(buckets.items()):
+        if stamp + dt.timedelta(minutes=5) > observed:
+            continue
+        ranges.append(max(float(r["high"]) for r in group) - min(float(r["low"]) for r in group))
+    if len(ranges) < 6:
+        return None
+    return float(statistics.median(ranges))
+
+
+def _ladder_and_flag(episode: sqlite3.Row, market_rows: list[dict[str, Any]]) -> tuple[str | None, int | None]:
+    """v1.1 diagnostics from STORED (reference, invalidation) — never the grade.
+
+    Computes ladder first-hits at the predeclared R_LADDER rungs vs the same
+    stored invalidation, plus the degenerate-risk flag. Legacy rows (no
+    stamp) still get diagnostics computed from their stored prices when
+    possible; columns stay NULL when direction/risk is unusable. The 1.0R
+    rung must agree with outcome grading for stamped rows (tested).
+    """
+    direction = str(episode["direction"])
+    if direction not in ("bull", "bear"):
+        return None, None
+    reference = float(episode["reference_price"])
+    invalidation = episode["invalidation_price"]
+    observed = _parse(str(episode["observed_at"]))
+    future = [row for row in market_rows if row["time"] >= observed]
+    ladder: dict[str, Any] = {}
+    for rung, price in _ladder_targets(direction, reference, invalidation).items():
+        target_at, inv_at = _first_hit(future, direction, price, invalidation)
+        if target_at and inv_at and target_at == inv_at:
+            first = "ambiguous_same_bar"
+        elif target_at and (not inv_at or target_at < inv_at):
+            first = "target"
+        elif inv_at:
+            first = "invalidation"
+        else:
+            first = None
+        ladder[str(rung)] = {
+            "price": price,
+            "first_hit": first,
+            "target_hit_at": _iso(target_at) if target_at else None,
+            "invalidation_hit_at": _iso(inv_at) if inv_at else None,
+        }
+    typical = _median_5m_range_before(market_rows, observed)
+    flag = _is_degenerate_risk(reference, invalidation, typical)
+    return (json.dumps(ladder, sort_keys=True) if ladder else None), (None if flag is None else int(flag))
 
 
 def settle_session(
@@ -308,6 +396,14 @@ def settle_session(
                 _iso(invalidation_at) if invalidation_at else None,
                 "settled" if eod_ready else "tracking", _iso(now) if eod_ready else None,
             ),
+        )
+        # v1.1 diagnostics (additive): ladder + degenerate flag. Written to
+        # signal_episodes only; episode_outcomes grades above are untouched
+        # by design — diagnostics can never feed back into a grade.
+        ladder_json, risk_flag = _ladder_and_flag(episode, market_rows)
+        con.execute(
+            "UPDATE signal_episodes SET ladder_json=?, risk_degenerate=? WHERE episode_id=?",
+            (ladder_json, risk_flag, episode["episode_id"]),
         )
         updated += 1
     return updated
