@@ -105,14 +105,19 @@ def test_golden_bull_activated():
     card = _evaluate(_bull_packets(), dt.datetime(2026, 12, 16, 10, 0, tzinfo=ET))
     assert card["state"] == "bull_activated"
     assert card["invalidation"] == 737.0
-    assert card["targets"] == [PDC, PDH]
+    # Outcome-first golden (2026-12-22): [1R primary 739.00, PDC, PDH].
+    # 738.00 spot + 1.00 risk (gate 737.00) = 739.00; PDC/PDH are stretch.
+    assert card["targets"] == [739.0, PDC, PDH]
 
 
 def test_golden_bear_activated():
     card = _evaluate(_bear_packets(), dt.datetime(2026, 12, 16, 10, 0, tzinfo=ET))
     assert card["state"] == "bear_activated"
     assert card["invalidation"] == 736.0
-    assert card["targets"] == [DOWN, 734.0]
+    # Outcome-first golden (2026-12-22): [1R primary 734.00, DOWN].
+    # 735.00 spot - 1.00 risk (VWAP 736.00) = 734.00, which coincides with the
+    # premarket low, so it appears once; DOWN (732.50) remains as stretch.
+    assert card["targets"] == [734.0, DOWN]
 
 
 def test_golden_pre_open_window_waits():

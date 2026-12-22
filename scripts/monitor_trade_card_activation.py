@@ -19,6 +19,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from episode_ledger import record_and_settle
+from outcome_first_targets import outcome_first_targets
 from send_trade_card_to_discord import send as send_discord
 
 ET = ZoneInfo("America/New_York")
@@ -159,12 +160,14 @@ def evaluate(
                 "reason": "bull confirmation arrived after the gap objective was already reached",
                 "evidence": ["two SPY closes above gate", "QQQ/SMH above VWAP", "NVDA stopped making fresh lows"],
             }
+        # Outcome-first (2026-12-22): graded primary = 1R from the card's own
+        # invalidation; gap/PDH stay as stretch context, never the grade.
         return {
             **base,
             "state": "bull_activated",
             "reason": "repair branch confirmed",
             "invalidation": gate,
-            "targets": [pdc, pdh],
+            "targets": outcome_first_targets("bull", spy["last"], gate, [pdc, pdh]),
             "evidence": ["two SPY closes above gate", "QQQ/SMH above VWAP", "NVDA stopped making fresh lows"],
         }
 
@@ -172,9 +175,9 @@ def evaluate(
     failed_vwap_reclaim = any(bar["high"] >= spy["vwap"] for bar in recent[:-2]) and below_vwap(spy)
     cross_bear = below_vwap(packets["QQQ"]) and below_vwap(packets["SMH"])
     if failed_vwap_reclaim and cross_bear:
-        targets = [downside_intermediate]
-        if pm_low is not None:
-            targets.append(pm_low)
+        # Outcome-first (2026-12-22): graded primary = 1R from VWAP invalidation;
+        # downside_intermediate/premarket low stay as stretch context only.
+        targets = outcome_first_targets("bear", spy["last"], spy["vwap"], [downside_intermediate, pm_low])
         evidence = ["two SPY closes below VWAP", "failed VWAP reclaim", "QQQ/SMH below VWAP"]
         if (spy["last"] or 0) <= downside_intermediate:
             return {
