@@ -288,7 +288,7 @@ class RobinhoodBetaExecutionTests(unittest.TestCase):
                     "blocking_reasons": [] if trade_allowed else ["controller_hold"],
                     "risk_flags": [],
                     "freshness": {},
-                    "created_ts": "2999-01-01T00:00:00+00:00",
+                    "created_ts": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
                 }
             ),
             encoding="utf-8",
