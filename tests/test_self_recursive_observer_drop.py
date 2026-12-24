@@ -104,6 +104,11 @@ class SelfRecursiveObserverDropTests(unittest.TestCase):
                 "freshness": {"stale_inputs": stale, "evaluated_at": created},
             },
         )
+
+        from scripts.agents.writer_authority import sign_authority_payload as _sign3
+        _ap3 = json.loads(paths["approval_decision"].read_text(encoding="utf-8"))
+        _ap3["authority_mac"] = _sign3(_ap3); _ap3["authority_mac_alg"] = "hmac-sha256-cooperative-v1"
+        _write_json(paths["approval_decision"], _ap3)
         _write_json(
             paths["execution_plan"],
             {
@@ -175,6 +180,14 @@ class SelfRecursiveObserverDropTests(unittest.TestCase):
         )
         _write_json(paths["session_review"], {"journal_entries_reviewed": 0, "latest_entry": {}, "top_blockers": []})
         _write_json(paths["beta"], {"required_approvals": []})
+        _entries = []
+        for _nm in ["approval_decision.json", "workflow_state.json", "execution_plan.json", "journal.json"]:
+            _p = outputs / _nm
+            if _p.exists():
+                _entries.append({"path": f"outputs/{_nm}", "sha256": __import__("hashlib").sha256(_p.read_bytes()).hexdigest(), "bytes": _p.stat().st_size})
+        (outputs / "generation_manifest.json").write_text(json.dumps(
+            {"schema": "sharpedge.generation_manifest.v1", "generated_at": created,
+             "complete": True, "entries": _entries}), encoding="utf-8")
         return paths
 
     def _patched(self, outputs: Path):

@@ -296,6 +296,21 @@ class RobinhoodBetaExecutionTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+        # B3: permissive fixtures must carry an issuer signature (production shape).
+        from scripts.agents.writer_authority import sign_authority_payload as _sign
+        _ap = json.loads((outputs / "approval_decision.json").read_text(encoding="utf-8"))
+        _ap["authority_mac"] = _sign(_ap); _ap["authority_mac_alg"] = "hmac-sha256-cooperative-v1"
+        (outputs / "approval_decision.json").write_text(json.dumps(_ap), encoding="utf-8")
+
+        # B2: canonical approval must live inside a verified generation.
+        _man_entries = []
+        for _nm in ["approval_decision.json", "workflow_state.json", "execution_plan.json", "journal.json"]:
+            _p = outputs / _nm
+            if _p.exists():
+                _man_entries.append({"path": f"outputs/{_nm}", "sha256": __import__("hashlib").sha256(_p.read_bytes()).hexdigest(), "bytes": _p.stat().st_size})
+        (outputs / "generation_manifest.json").write_text(json.dumps(
+            {"schema": "sharpedge.generation_manifest.v1", "generated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+             "complete": True, "entries": _man_entries}), encoding="utf-8")
         (outputs / "morning_open_dashboard.json").write_text(
             json.dumps({"readiness": "review" if trade_allowed else "blocked"}),
             encoding="utf-8",

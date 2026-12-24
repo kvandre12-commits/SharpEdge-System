@@ -203,7 +203,13 @@ def build_card(
     levels = _reference_map(signal, direction)
     option_expression = _expression(expression, direction)
     age_seconds = _timestamp_age_seconds(signal.get("ts"), now)
+    # B1: mandatory resolver-grade validation — a raw dict with only
+    # trade_allowed=True must never reach TRIGGER_READY.
+    from scripts.agents.agent_language_views import validate_approval_schema
+    _schema_problems = validate_approval_schema(approval)
     blockers = list(approval.get("blocking_reasons") or [])
+    if _schema_problems:
+        blockers.append("approval_schema_invalid")
     # OBS-12: approval expiry evaluated against this card's injected clock.
     _created = approval.get("created_ts")
     _expired = True
@@ -355,10 +361,10 @@ def render_html(card: dict[str, Any], refresh_seconds: int = 5) -> str:
 
 
 def write_card(card: dict[str, Any], json_path: Path, html_path: Path) -> None:
-    from scripts.agents.agent_language_views import atomic_write_text
+    from scripts.agents.settlement import settle_artifact
 
-    atomic_write_text(json_path, json.dumps(card, indent=2) + "\n")
-    atomic_write_text(html_path, render_html(card))
+    settle_artifact(json_path, json.dumps(card, indent=2) + "\n")
+    settle_artifact(html_path, render_html(card))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -373,10 +379,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    from scripts.agents.agent_language_views import resolve_approval_decision
+    _contract = OUTDIR / "agent_v1_decision.json"
     card = build_card(
         _read_json(args.signal),
         _read_json(args.expression),
-        _read_json(args.approval),
+        resolve_approval_decision(args.approval, _contract),
     )
     write_card(card, args.json_out, args.html_out)
     print(json.dumps({"state": card["state"], "action": card["action"]}, indent=2))

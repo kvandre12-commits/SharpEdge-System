@@ -330,6 +330,9 @@ def build_approval_decision(inputs: dict[str, Any], run_id: str) -> dict[str, An
             },
         }
     )
+    from scripts.agents.writer_authority import sign_authority_payload
+    payload["authority_mac"] = sign_authority_payload(payload)
+    payload["authority_mac_alg"] = "hmac-sha256-cooperative-v1"
     return payload
 
 
@@ -468,7 +471,8 @@ def write_generation_manifest(paths: list[Path]) -> Path:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from scripts.agents.agent_language_views import atomic_write_text, sha256_file
+    from scripts.agents.agent_language_views import sha256_file
+    from scripts.agents.settlement import settle_artifact
 
     entries = []
     for p in paths:
@@ -480,7 +484,7 @@ def write_generation_manifest(paths: list[Path]) -> Path:
         "complete": all(e["sha256"] for e in entries),
     }
     out = OUTDIR / "generation_manifest.json"
-    atomic_write_text(out, json.dumps(manifest, indent=2, sort_keys=True))
+    settle_artifact(out, json.dumps(manifest, indent=2, sort_keys=True))
     return out
 
 
@@ -489,10 +493,10 @@ def write_object(json_path: Path, txt_path: Path, payload: dict[str, Any], text:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from scripts.agents.agent_language_views import atomic_write_text
+    from scripts.agents.settlement import settle_artifact
 
-    atomic_write_text(json_path, json.dumps(payload, indent=2, sort_keys=True))
-    atomic_write_text(txt_path, text)
+    settle_artifact(json_path, json.dumps(payload, indent=2, sort_keys=True))
+    settle_artifact(txt_path, text)
 
 
 def main() -> None:

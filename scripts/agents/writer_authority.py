@@ -83,3 +83,32 @@ def classify_write(path: Path, repo_root: Path) -> str:
     if rel in OBSERVER_PATHS:
         return "observer"
     return "forbidden"
+
+
+def authority_key() -> bytes:
+    """Cooperative-tier key source: env override, else local key file.
+
+    Track B proved same-uid key isolation is cooperative-only on this host;
+    broker-RAM custody is the enforced-tier path. This keeps issuance and
+    verification consistent within the application boundary.
+    """
+    env_key = os.environ.get("SHARPEDGE_AUTHORITY_KEY")
+    if env_key:
+        return env_key.encode()
+    key_file = Path(__file__).resolve().parents[2] / "outputs" / ".authority_key"
+    if key_file.exists():
+        return key_file.read_bytes().strip()
+    return b"sharpedge-cooperative-authority-v1"
+
+
+def sign_authority_payload(payload: dict) -> str:
+    import json as _json
+    canonical = _json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hmac.new(authority_key(), canonical.encode(), hashlib.sha256).hexdigest()
+
+
+def verify_authority_payload(payload: dict, mac: object) -> bool:
+    if not isinstance(mac, str) or not mac:
+        return False
+    unsigned = {k: v for k, v in payload.items() if k not in ("authority_mac", "authority_mac_alg")}
+    return hmac.compare_digest(sign_authority_payload(unsigned), mac)

@@ -308,7 +308,7 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
             contract = root / "contract.json"; contract.write_text("{}", encoding="utf-8")
             resolved = resolve_approval_decision(fake, contract)
             self.assertFalse(resolved["trade_allowed"])
-            self.assertEqual(resolved.get("resolution_source"), "invalid_generation:schema")
+            self.assertIn(resolved.get("resolution_source"), {"invalid_generation:schema", "invalid_generation:manifest"})
 
     def test_settlement_seam_classifies_and_receipts(self) -> None:
         from scripts.agents import settlement
@@ -379,6 +379,143 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
         self.assertTrue(approval_is_expired(old))
         self.assertTrue(approval_is_expired(future))
         self.assertTrue(approval_is_expired({}))
+
+
+    def test_require_constants_cannot_be_weakened(self) -> None:
+        import subprocess as _sp
+        code = ("from scripts.agents.robinhood_beta_execution import "
+                "BETA_REQUIRE_PRICE_LIMIT, BETA_REQUIRE_DEFINED_RISK;"
+                "print(BETA_REQUIRE_PRICE_LIMIT, BETA_REQUIRE_DEFINED_RISK)")
+        env = dict(os.environ, ROBINHOOD_BETA_REQUIRE_PRICE_LIMIT="0",
+                   ROBINHOOD_BETA_REQUIRE_DEFINED_RISK="0")
+        r = _sp.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=".")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.split(), ["True", "True"])
+
+    def test_card_rejects_fake_schema_raw_approval(self) -> None:
+        from scripts.agents.operator_decision_card import build_card
+        now = datetime.now(UTC)
+        signal = {"ts": now.isoformat(), "symbol": "SPY", "spot": 101.0, "vwap": 100.0,
+                  "ema9": 100.5, "ema20": 99.5, "ema9_slope_5": 0.2,
+                  "entry_setup_tag": "X", "entry_setup_bias": "calls"}
+        fake = {"trade_allowed": True, "broker_order_allowed": True, "created_ts": now.isoformat(),
+                "permissions": {"place_order": True}, "blocking_reasons": []}
+        card = build_card(signal, {}, fake, now=now)
+        self.assertEqual(card["state"], "BLOCKED")
+
+    def test_unsigned_permissive_approval_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outs = root / "outputs"; outs.mkdir()
+            approval = outs / "approval_decision.json"
+            approval.write_text(json.dumps({
+                "object_name": "approval_decision", "schema_version": "agent_language.v1",
+                "authority": "authoritative_permission_gate", "symbol": "SPY",
+                "decision": "permit", "trade_allowed": True, "broker_order_allowed": False,
+                "required_human_action": "none",
+                "permissions": {"place_order": False}, "blocking_reasons": [], "risk_flags": [],
+                "risk_limits": {"max_capital_risk_pct": 0.2, "risk_state": "PROBE"},
+                "freshness": {}, "created_ts": datetime.now(UTC).isoformat()}), encoding="utf-8")
+            import hashlib as _hl
+            man = {"schema": "sharpedge.generation_manifest.v1", "generated_at": datetime.now(UTC).isoformat(),
+                   "complete": True, "entries": [{"path": "outputs/approval_decision.json",
+                   "sha256": _hl.sha256(approval.read_bytes()).hexdigest(), "bytes": approval.stat().st_size}]}
+            (outs / "generation_manifest.json").write_text(json.dumps(man), encoding="utf-8")
+            contract = outs / "contract.json"; contract.write_text("{}", encoding="utf-8")
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertFalse(resolved["trade_allowed"])
+            self.assertEqual(resolved.get("resolution_source"), "invalid_generation:schema")
+
+    def test_missing_manifest_blocks_resolver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            approval = root / "approval_decision.json"
+            approval.write_text(json.dumps({"trade_allowed": False}), encoding="utf-8")
+            contract = root / "contract.json"; contract.write_text("{}", encoding="utf-8")
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertEqual(resolved.get("resolution_source"), "invalid_generation:manifest")
+            # Exact reason isolates the required-manifest branch (B2 mutant).
+            self.assertEqual(resolved.get("blocking_reasons"), ["generation_manifest_missing"])
+
+    def test_approval_must_be_listed_in_generation(self) -> None:
+        # Kills B2 membership: valid manifest that does NOT list the approval.
+        payload = {"object_name": "approval_decision", "schema_version": "agent_language.v1",
+                   "authority": "authoritative_permission_gate", "symbol": "SPY",
+                   "decision": "hold", "trade_allowed": False, "broker_order_allowed": False,
+                   "required_human_action": "none", "permissions": {"place_order": False},
+                   "blocking_reasons": ["controller_hold"], "risk_flags": [],
+                   "risk_limits": {"max_capital_risk_pct": 0.0, "risk_state": "PROBE"},
+                   "freshness": {}, "created_ts": datetime.now(UTC).isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            outs = Path(tmp) / "outputs"; outs.mkdir(parents=True)
+            approval = outs / "approval_decision.json"
+            approval.write_text(json.dumps(payload), encoding="utf-8")
+            other = outs / "journal.json"; other.write_text("{}", encoding="utf-8")
+            import hashlib as _hl
+            man = {"schema": "sharpedge.generation_manifest.v1", "generated_at": datetime.now(UTC).isoformat(),
+                   "complete": True, "entries": [{"path": "outputs/journal.json",
+                   "sha256": _hl.sha256(other.read_bytes()).hexdigest(), "bytes": other.stat().st_size}]}
+            (outs / "generation_manifest.json").write_text(json.dumps(man), encoding="utf-8")
+            contract = outs / "contract.json"; contract.write_text("{}", encoding="utf-8")
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertEqual(resolved.get("blocking_reasons"), ["approval_not_in_generation"])
+
+
+    def _valid_generation(self, root: Path, payload: dict) -> Path:
+        outs = root / "outputs"; outs.mkdir(parents=True, exist_ok=True)
+        approval = outs / "approval_decision.json"
+        approval.write_text(json.dumps(payload), encoding="utf-8")
+        import hashlib as _hl
+        man = {"schema": "sharpedge.generation_manifest.v1", "generated_at": datetime.now(UTC).isoformat(),
+               "complete": True, "entries": [{"path": "outputs/approval_decision.json",
+               "sha256": _hl.sha256(approval.read_bytes()).hexdigest(), "bytes": approval.stat().st_size}]}
+        (outs / "generation_manifest.json").write_text(json.dumps(man), encoding="utf-8")
+        contract = outs / "contract.json"; contract.write_text("{}", encoding="utf-8")
+        return approval, contract
+
+    def test_fake_schema_blocked_even_with_valid_manifest(self) -> None:
+        # Kills M_SCHEMA: schema layer must bite when manifest layer passes.
+        payload = {"schema_version": "robinhood_beta_execution.v1", "trade_allowed": False,
+                   "broker_order_allowed": False, "permissions": {"place_order": True},
+                   "created_ts": datetime.now(UTC).isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            approval, contract = self._valid_generation(Path(tmp), payload)
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertEqual(resolved.get("blocking_reasons"), ["approval_schema_invalid"])
+            self.assertEqual(resolved.get("resolution_source"), "invalid_generation:schema")
+
+    def test_invalid_mac_blocks_even_when_not_permissive(self) -> None:
+        # Kills B3 mac-verify: present-but-wrong MAC is a hard block.
+        payload = {"object_name": "approval_decision", "schema_version": "agent_language.v1",
+                   "authority": "authoritative_permission_gate", "symbol": "SPY",
+                   "decision": "hold", "trade_allowed": False, "broker_order_allowed": False,
+                   "required_human_action": "none", "permissions": {"place_order": False},
+                   "blocking_reasons": ["controller_hold"], "risk_flags": [],
+                   "risk_limits": {"max_capital_risk_pct": 0.0, "risk_state": "PROBE"},
+                   "freshness": {}, "created_ts": datetime.now(UTC).isoformat(),
+                   "authority_mac": "0" * 64}
+        with tempfile.TemporaryDirectory() as tmp:
+            approval, contract = self._valid_generation(Path(tmp), payload)
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertEqual(resolved.get("blocking_reasons"), ["approval_mac_invalid"])
+
+    def test_confluence_overlay_wrong_hash_rejected(self) -> None:
+        # Kills B4 pin-constant confluence + enabled opt-in: fully-formed
+        # overlay with WRONG policy hash must apply nothing.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cz", Path("cockpit/confluence_zones.py"))
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        pts = [{"kind": "k1", "name": "n1", "weight": 2.0}]
+        base = {"schema": mod._ADJUSTMENT_SCHEMA, "authority": mod._SHADOW_AUTHORITY,
+                "enabled": True, "generated_at": datetime.now(UTC).isoformat(),
+                "multiplier_bounds": [0.5, 2.0],
+                "adjustments": {"k1": {"multiplier": 2.0}}}
+        with patch.dict(os.environ, {mod.REALTIME_ADJUST_ENV: "1"}):
+            _pts, applied = mod._apply_weight_overlay([dict(pts[0])], {**base, "governance_policy_sha256": "0" * 64})
+            self.assertEqual(applied, [])
+            _pts2, applied2 = mod._apply_weight_overlay([dict(pts[0])], {**base,
+                "governance_policy_sha256": "d56579e6d2d7734af51ebe08fe85249fb7ce1aa21d9fc467092d334b230cbcca"})
+            self.assertEqual(len(applied2), 1)
 
 
 

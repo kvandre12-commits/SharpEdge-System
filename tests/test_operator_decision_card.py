@@ -61,7 +61,7 @@ def test_approved_confirmed_calls_selects_quote_validated_debit_spread():
     card = build_card(
         _signal(),
         _expression(),
-        {"trade_allowed": True, "broker_order_allowed": False, "decision": "permit", "created_ts": NOW.isoformat()},
+        {"object_name": "approval_decision", "schema_version": "agent_language.v1", "authority": "authoritative_permission_gate", "trade_allowed": True, "broker_order_allowed": False, "decision": "permit", "created_ts": NOW.isoformat(), "permissions": {"place_order": False}, "blocking_reasons": []},
         now=NOW,
     )
 

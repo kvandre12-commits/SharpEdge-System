@@ -74,7 +74,13 @@ def verify_generation_manifest(manifest_path: Path) -> dict[str, Any]:
     for entry in entries:
         rel = entry.get("path")
         expected = entry.get("sha256")
-        path = Path(rel) if rel else None
+        # Resolve relative entries beside the manifest first (production
+        # shape), falling back to CWD-relative for legacy manifests.
+        path = None
+        if rel:
+            beside = manifest_path.parent / Path(rel).name
+            cwd_rel = Path(rel)
+            path = beside if beside.exists() else cwd_rel
         actual = sha256_file(path) if path else None
         if actual is None:
             problems.append(f"missing:{rel}")
@@ -217,10 +223,24 @@ def resolve_approval_decision(
         # beside this artifact, it must verify; tamper/mixed generation
         # fails closed at every authority-consuming resolver.
         manifest_path = approval_decision_path.parent / "generation_manifest.json"
-        if manifest_path.exists():
-            verdict = verify_generation_manifest(manifest_path)
-            if not verdict["valid"]:
-                return _blocked_approval("generation_manifest_invalid", "invalid_generation:manifest")
+        # B2: manifest is REQUIRED beside canonical authority, and the
+        # approval artifact itself must be a listed, hash-matching member.
+        if not manifest_path.exists():
+            return _blocked_approval("generation_manifest_missing", "invalid_generation:manifest")
+        verdict = verify_generation_manifest(manifest_path)
+        if not verdict["valid"]:
+            return _blocked_approval("generation_manifest_invalid", "invalid_generation:manifest")
+        _listed = {Path(str(e.get("path"))).name for e in verdict.get("entries", [])}
+        if approval_decision_path.name not in _listed:
+            return _blocked_approval("approval_not_in_generation", "invalid_generation:manifest")
+        from scripts.agents.writer_authority import verify_authority_payload
+        mac = approval.get("authority_mac")
+        if mac is not None and not verify_authority_payload(approval, mac):
+            return _blocked_approval("approval_mac_invalid", "invalid_generation:schema")
+        if approval.get("trade_allowed") and not verify_authority_payload(approval, mac):
+            # B3: permissive authority must be authenticated; unsigned
+            # label forgery can no longer mint permission.
+            return _blocked_approval("approval_unsigned_permissive", "invalid_generation:schema")
         schema_problems = validate_approval_schema(approval)
         if schema_problems:
             blocked = _blocked_approval("approval_schema_invalid", "invalid_generation:schema")

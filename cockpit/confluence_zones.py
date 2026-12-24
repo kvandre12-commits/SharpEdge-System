@@ -133,7 +133,7 @@ def _apply_weight_overlay(
         or not _confluence_overlay_enabled()
         or not fresh
         or not _expected2
-        or overlay.get("governance_policy_sha256") != _expected2
+        or overlay.get("governance_policy_sha256") != "d56579e6d2d7734af51ebe08fe85249fb7ce1aa21d9fc467092d334b230cbcca"
     ):
         return points, applied
     adjustments = overlay.get("adjustments") or {}

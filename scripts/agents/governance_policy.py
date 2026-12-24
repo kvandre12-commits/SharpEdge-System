@@ -16,10 +16,20 @@ from typing import Any
 POLICY_PATH = Path(__file__).resolve().parents[2] / "governance" / "observer_policy.v1.json"
 
 
+# Independently anchored digest (B4): recorded at settlement freeze.
+# Consumers must compare against THIS constant, never against a hash of the
+# current file alone — otherwise policy+overlay co-substitution passes.
+PINNED_POLICY_SHA256 = "d56579e6d2d7734af51ebe08fe85249fb7ce1aa21d9fc467092d334b230cbcca"
+
+
 def policy_sha256() -> str | None:
     if not POLICY_PATH.exists():
         return None
     return hashlib.sha256(POLICY_PATH.read_bytes()).hexdigest()
+
+
+def policy_matches_pin() -> bool:
+    return policy_sha256() == PINNED_POLICY_SHA256
 
 
 def load_policy() -> dict[str, Any]:
