@@ -204,6 +204,22 @@ def build_card(
     option_expression = _expression(expression, direction)
     age_seconds = _timestamp_age_seconds(signal.get("ts"), now)
     blockers = list(approval.get("blocking_reasons") or [])
+    # OBS-12: approval expiry evaluated against this card's injected clock.
+    _created = approval.get("created_ts")
+    _expired = True
+    if isinstance(_created, str) and _created:
+        try:
+            _p = datetime.fromisoformat(_created.replace("Z", "+00:00"))
+            if _p.tzinfo is None:
+                _p = _p.replace(tzinfo=UTC)
+            _age = now - _p.astimezone(UTC)
+            from datetime import timedelta as _td
+
+            _expired = _age < _td(0) or _age > _td(hours=12)
+        except ValueError:
+            _expired = True
+    if _expired:
+        blockers.append("approval_expired")
     if not approval.get("trade_allowed"):
         blockers.append("approval_trade_not_allowed")
     if age_seconds is None:
@@ -214,7 +230,7 @@ def build_card(
         blockers.append("direction_unresolved")
     if levels["confirmation_level"] is None:
         blockers.append("bounce_confirmation_unavailable")
-    authority_allows = bool(approval.get("trade_allowed")) and not blockers
+    authority_allows = bool(approval.get("trade_allowed")) and not blockers and not _expired
     trigger_confirmed = bool(levels["confirmation_met"])
     if not authority_allows:
         state = "BLOCKED"
@@ -339,10 +355,10 @@ def render_html(card: dict[str, Any], refresh_seconds: int = 5) -> str:
 
 
 def write_card(card: dict[str, Any], json_path: Path, html_path: Path) -> None:
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    html_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
-    html_path.write_text(render_html(card), encoding="utf-8")
+    from scripts.agents.agent_language_views import atomic_write_text
+
+    atomic_write_text(json_path, json.dumps(card, indent=2) + "\n")
+    atomic_write_text(html_path, render_html(card))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

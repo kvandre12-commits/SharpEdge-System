@@ -83,6 +83,27 @@ def verify_generation_manifest(manifest_path: Path) -> dict[str, Any]:
     return {"valid": not problems, "problems": problems, "entries": entries}
 
 
+def approval_is_expired(approval: dict[str, Any], ttl_hours: float = 12) -> bool:
+    """True if approval artifact is missing-timestamp or older than TTL.
+
+    Every permission-consuming boundary must call this (OBS-12); expired
+    approval is treated as no approval regardless of copied freshness.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    created = approval.get("created_ts")
+    if not isinstance(created, str) or not created:
+        return True
+    try:
+        parsed = datetime.fromisoformat(created.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    age = datetime.now(UTC) - parsed.astimezone(UTC)
+    return age < timedelta(0) or age > timedelta(hours=ttl_hours)
+
+
 def derive_readiness(operator_action: str) -> str:
     if operator_action == "review_trade_plan":
         return "review"

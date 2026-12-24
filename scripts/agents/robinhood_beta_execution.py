@@ -259,8 +259,17 @@ def build_payload() -> dict[str, Any]:
     preview = order_preview(workflow, plan, approval, monitor, edge_token, stage)
 
     bridge_available = bool(bridge.get("available"))
+    from scripts.agents.agent_language_views import approval_is_expired
+
+    _expired = approval_is_expired(approval)
     approval_required = True
-    create_order_draft_allowed = bridge_available and preview["draft_allowed"]
+    # Close-review drafts are risk-reducing: they require freshness, not
+    # trade permission. Entry/rotation drafts require trade_allowed too.
+    _close_review = stage == "close_review_ready"
+    create_order_draft_allowed = (
+        bridge_available and preview["draft_allowed"] and not _expired
+        and (bool(approval.get("trade_allowed")) or _close_review)
+    )
     state = workflow.get("state", {})
     required_approvals = plan.get("prerequisites", {}).get("required_approvals") or [
         "operator_trade_confirmation",
@@ -290,6 +299,7 @@ def build_payload() -> dict[str, Any]:
             bridge.get("fallback_mode", "artifact_only_manual_review"),
         ),
         "trade_allowed": bool(approval.get("trade_allowed")),
+        "approval_expired": _expired,
         "approval_required": approval_required,
         "edge_token_position": edge_token,
         "blocking_reasons": approval.get("blocking_reasons", []),
