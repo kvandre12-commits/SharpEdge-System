@@ -27,7 +27,12 @@ LATEST_SIGNAL_CSV = OUTDIR / "latest_signal_strength.csv"
 ROBINHOOD_MONITOR_JSON = OUTDIR / "robinhood_fvg_monitor.json"
 HEALTH_WARNINGS = OUTDIR / "health" / "warnings.log"
 
-MIN_CONTROLLER_CONFIDENCE = float(os.getenv("CONTROLLER_MIN_CONFIDENCE", "0.55"))
+try:
+    _env_min_controller = float(os.getenv("CONTROLLER_MIN_CONFIDENCE", "0.55"))
+except ValueError:
+    _env_min_controller = 0.55
+# Environment may tighten the controller gate, never weaken it below 0.55.
+MIN_CONTROLLER_CONFIDENCE = max(_env_min_controller, 0.55)
 
 
 def utc_now() -> str:
@@ -208,6 +213,7 @@ def decide(evidence: dict[str, Any]) -> dict[str, Any]:
         "risk_flags": risk_flags[:8],
         "symbol": SYMBOL,
         "ts_utc": utc_now(),
+        "governance_policy": __import__("scripts.agents.governance_policy", fromlist=["policy_binding"]).policy_binding(),
     }
 
 
@@ -222,8 +228,13 @@ def render_evidence(evidence: dict[str, Any]) -> str:
 def main() -> None:
     evidence = build_evidence()
     result = decide(evidence)
-    OUT_TXT.write_text(render_evidence(evidence), encoding="utf-8")
-    OUT_JSON.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.agents.agent_language_views import atomic_write_text
+
+    atomic_write_text(OUT_TXT, render_evidence(evidence))
+    atomic_write_text(OUT_JSON, json.dumps(result, indent=2, sort_keys=True))
     print(json.dumps(result, indent=2, sort_keys=True))
     print(f"controller_decision={result['decision']}")
 

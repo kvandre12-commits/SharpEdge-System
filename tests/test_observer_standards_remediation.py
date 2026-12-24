@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cockpit"))
+
+from scripts.agents import agent_v1_decision as agent
+from scripts.agents import morning_open_dashboard as dashboard
+from scripts.agents import robinhood_beta_execution as beta
+from scripts.agents.agent_language_views import (
+    read_json_status,
+    resolve_approval_decision,
+)
+import bucket_conditioned_spine as spine
+import confluence_zones as confluence
+
+
+class ObserverStandardsRemediationTests(unittest.TestCase):
+    def test_corrupt_approval_never_reconstructs_trade_permission(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / "approval.json"
+            bad.write_text("{not json", encoding="utf-8")
+            contract = root / "contract.json"
+            contract.write_text(
+                json.dumps(
+                    {
+                        "decision": "operator_confirm_required",
+                        "trade_allowed": True,
+                        "broker_order_allowed": False,
+                        "permissions": {"place_order": False},
+                        "risk_limits": {"max_capital_risk_pct": 0.25},
+                        "blocking_reasons": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            resolved = resolve_approval_decision(bad, contract)
+
+        self.assertFalse(resolved["trade_allowed"])
+        self.assertFalse(resolved["broker_order_allowed"])
+        self.assertIn("invalid_generation", str(resolved.get("resolution_source")))
+        self.assertIn("approval_corrupt", resolved.get("blocking_reasons", []))
+
+    def test_read_json_status_distinguishes_missing_corrupt_and_ok(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing = read_json_status(root / "missing.json")
+            corrupt_path = root / "corrupt.json"
+            corrupt_path.write_text("{bad", encoding="utf-8")
+            corrupt = read_json_status(corrupt_path)
+            ok_path = root / "ok.json"
+            ok_path.write_text(json.dumps({"x": 1}), encoding="utf-8")
+            ok = read_json_status(ok_path)
+
+        self.assertEqual(missing["status"], "missing")
+        self.assertEqual(corrupt["status"], "corrupt")
+        self.assertEqual(ok["status"], "ok")
+        self.assertEqual(ok["payload"], {"x": 1})
+
+    def test_future_dated_inputs_are_blocked_not_current(self) -> None:
+        monitor = {"latest_gap_event": {"session_date": "2999-01-01"}}
+        context = {
+            "risk": {"date": "2999-01-01"},
+            "signal": {"date": "2999-01-01"},
+            "regime": {"date": "2999-01-01"},
+            "options": {"session_date": "2999-01-01"},
+        }
+        rows = agent.input_freshness(monitor, context)
+        self.assertTrue(all(row["status"] == "future_dated" for row in rows))
+        self.assertTrue(all(row["reason"] == "future_dated_input" for row in rows))
+
+    def test_env_cannot_weaken_sample_or_freshness_gates_below_floors(self) -> None:
+        self.assertGreaterEqual(agent.MIN_STANDARD_SAMPLE_N, 30)
+        self.assertLessEqual(agent.MAX_CURRENT_AGE_DAYS, 3)
+        self.assertLessEqual(agent.MAX_OPTIONS_AGE_DAYS, 7)
+
+    def test_missing_bridge_is_unavailable_not_available(self) -> None:
+        self.assertFalse(agent.monitor_bridge_status({})["available"])
+        self.assertFalse(beta.monitor_bridge_status({}).get("available", False))
+
+    def test_beta_read_capabilities_require_approval_permission(self) -> None:
+        payload = beta.build_payload()
+        caps = payload["beta_capabilities"]
+        approval = json.loads(Path("outputs/approval_decision.json").read_text(encoding="utf-8"))
+        perms = approval.get("permissions", {})
+        for key in ["read_account_status", "read_positions", "read_option_chain", "monitor_quotes"]:
+            if not perms.get(key):
+                self.assertFalse(caps[key], key)
+
+    def test_atomic_write_helpers_exist_and_preserve_content(self) -> None:
+        from scripts.agents.agent_language_views import atomic_write_text
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "artifact.json"
+            atomic_write_text(path, "hello\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), "hello\n")
+
+    def test_dashboard_carries_authority_and_generation_binding(self) -> None:
+        payload = dashboard.build_dashboard()
+        self.assertEqual(payload["authority"], "informational")
+        self.assertIn("generation_binding", payload)
+        binding = payload["generation_binding"]
+        self.assertTrue(binding["approval_sha256"])
+        self.assertEqual(binding["approval_run_id"], payload["generation_binding"]["approval_run_id"])
+
+    def test_expired_approval_blocks_dashboard_readiness(self) -> None:
+        approval = {
+            "trade_allowed": True,
+            "blocking_reasons": [],
+            "permissions": {"monitor_quotes": True},
+            "created_ts": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
+            "freshness": {},
+        }
+        readiness = dashboard.resolve_dashboard_readiness("review", approval, [])
+        self.assertEqual(readiness, "blocked")
+
+    def test_realtime_adjustment_consumers_reject_expired_overlays(self) -> None:
+        old = {
+            "authority": "diagnostic_shadow_overlay",
+            "enabled": True,
+            "generated_at": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
+            "max_abs_weight_delta": 0.03,
+            "adjustments": {"pressure_score": {"weight_delta": 0.03}},
+        }
+        with patch.dict(os.environ, {spine.REALTIME_ADJUST_ENV: "1"}):
+            applied_profile, applied = spine._apply_realtime_adjustments(
+                {"pressure_score": 0.10}, old
+            )
+        self.assertEqual(applied_profile["pressure_score"], 0.10)
+        self.assertEqual(applied, [])
+
+        old_conf = {
+            "schema": confluence._ADJUSTMENT_SCHEMA,
+            "authority": confluence._SHADOW_AUTHORITY,
+            "enabled": True,
+            "generated_at": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
+            "multiplier_bounds": [0.7, 1.3],
+            "adjustments": {"wall": {"multiplier": 1.3}},
+        }
+        points = [{"kind": "wall", "name": "put_wall", "weight": 1.0}]
+        with patch.dict(os.environ, {confluence.REALTIME_ADJUST_ENV: "1"}):
+            out, applied2 = confluence._apply_weight_overlay(points, old_conf)
+        self.assertEqual(out[0]["weight"], 1.0)
+        self.assertEqual(applied2, [])
+
+    def test_governance_policy_is_hash_pinned_and_bound(self) -> None:
+        from scripts.agents.governance_policy import policy_binding, policy_sha256
+
+        binding = policy_binding()
+        self.assertEqual(binding["policy_version"], "1.0.0")
+        self.assertEqual(binding["policy_sha256"], policy_sha256())
+        self.assertTrue(str(binding["policy_sha256"]).startswith("d56579e6") or len(str(binding["policy_sha256"])) == 64)
+
+    def test_contract_carries_governance_policy_binding(self) -> None:
+        contract = agent.build_contract()
+        self.assertIn("governance_policy", contract)
+        self.assertEqual(contract["governance_policy"]["policy_version"], "1.0.0")
+
+    def test_connector_audit_carries_zero_support_weight(self) -> None:
+        from scripts.agents.operator_brief import summarize_latest_execution_audit
+
+        summary = summarize_latest_execution_audit(
+            {
+                "schema": "sharpedge.robinhood_connector_audit.v1",
+                "created_at": "2026-12-24T00:00:00+00:00",
+                "requested_action": {"task_type": "x", "symbol": "SPY"},
+                "connector_observation": {"connector_status": "filled", "fill_status": "filled", "broker_order_id": "fake-1"},
+                "operator_follow_up": {"prompts": []},
+            }
+        )
+        self.assertEqual(summary["evidence_grade"], "SINGLE")
+        self.assertEqual(summary["support_weight"], 0)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from scripts.agents.agent_language_views import atomic_write_text
 from scripts.agents.operator_refill_context import summarize_refill_context
 from scripts.agents.operator_watchlist_logic import build_watchlist_derivatives
 
@@ -112,8 +113,16 @@ def summarize_latest_execution_audit(audit: dict[str, Any]) -> dict[str, Any]:
     requested = audit.get("requested_action") or {}
     observed = audit.get("connector_observation") or {}
     follow_up = audit.get("operator_follow_up") or {}
+    blockers_all = list(observed.get("blockers") or [])
+    questions_all = list(observed.get("questions") or [])
+    prompts_all = list(follow_up.get("prompts") or [])
     return {
         "available": True,
+        # Provenance grade: connector self-report is SINGLE-source until
+        # cross-checked against broker/order records (OBS-10).
+        "evidence_grade": "SINGLE",
+        "support_weight": 0,  # unverified connector claims never support confidence/promotion
+        "provenance": "connector_self_report_unverified",
         "created_at": audit.get("created_at"),
         "task_type": requested.get("task_type"),
         "symbol": requested.get("symbol"),
@@ -121,9 +130,15 @@ def summarize_latest_execution_audit(audit: dict[str, Any]) -> dict[str, Any]:
         "fill_status": observed.get("fill_status"),
         "broker_order_id": observed.get("broker_order_id"),
         "summary": observed.get("summary"),
-        "blockers": (observed.get("blockers") or [])[:3],
-        "questions": (observed.get("questions") or [])[:3],
-        "follow_up_prompts": (follow_up.get("prompts") or [])[:3],
+        "blockers": blockers_all[:3],
+        "blockers_total_count": len(blockers_all),
+        "blockers_truncated": len(blockers_all) > 3,
+        "questions": questions_all[:3],
+        "questions_total_count": len(questions_all),
+        "questions_truncated": len(questions_all) > 3,
+        "follow_up_prompts": prompts_all[:3],
+        "follow_up_prompts_total_count": len(prompts_all),
+        "follow_up_prompts_truncated": len(prompts_all) > 3,
         "source_handoff_path": audit.get("source_handoff_path"),
         "source_response_path": audit.get("source_response_path"),
     }
@@ -566,6 +581,8 @@ def append_journal_entry(entry: dict[str, Any]) -> bool:
                 return False
     with OUT_JOURNAL_JSONL.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     return True
 
 
@@ -581,6 +598,7 @@ def render_text(brief: dict[str, Any]) -> str:
     execution_audit = brief.get("latest_execution_audit", {})
     lines = [
         "SHARPEDGE OPERATOR BRIEF",
+        "INFORMATIONAL ONLY — approval_decision remains the sole permission gate.",
         f"Created: {brief['created_ts']}",
         f"Symbol: {brief['symbol']}",
         f"Action: {brief['operator_action']}",
@@ -700,11 +718,9 @@ def main() -> None:
     )
     journal_appended = append_journal_entry(journal_entry)
 
-    OUT_JSON.write_text(json.dumps(brief, indent=2, sort_keys=True), encoding="utf-8")
-    OUT_TXT.write_text(render_text(brief), encoding="utf-8")
-    OUT_WATCHLIST_JSON.write_text(
-        json.dumps(watchlist, indent=2, sort_keys=True), encoding="utf-8"
-    )
+    atomic_write_text(OUT_JSON, json.dumps(brief, indent=2, sort_keys=True))
+    atomic_write_text(OUT_TXT, render_text(brief))
+    atomic_write_text(OUT_WATCHLIST_JSON, json.dumps(watchlist, indent=2, sort_keys=True))
 
     print(json.dumps(brief, indent=2, sort_keys=True))
     print(f"operator_brief_action={brief['operator_action']}")

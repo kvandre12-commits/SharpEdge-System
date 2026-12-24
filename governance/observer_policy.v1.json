@@ -1,0 +1,40 @@
+{
+  "policy": "sharpedge.observer_governance",
+  "version": "1.0.0",
+  "status": "active",
+  "floors": {
+    "min_standard_sample_n": 30,
+    "max_current_age_days": 3,
+    "max_options_age_days": 7,
+    "min_controller_confidence": 0.55,
+    "min_trade_edge_confidence": 0.55,
+    "beta_max_risk_cap_pct": 0.25
+  },
+  "ttls_hours": {
+    "approval_artifact": 12,
+    "observer_recommendation": 12,
+    "realtime_overlay": 2
+  },
+  "writer_boundary": {
+    "canonical_writers": [
+      "scripts/agents/agent_v1_decision.py",
+      "scripts/agents/agent_language_objects.py"
+    ],
+    "observer_writers": [
+      "scripts/agents/self_recursive_observer_drop.py",
+      "scripts/agents/morning_open_dashboard.py",
+      "scripts/agents/operator_brief.py",
+      "scripts/agents/robinhood_beta_execution.py",
+      "scripts/agents/operator_decision_card.py",
+      "scripts/agents/controller_agent.py"
+    ],
+    "token_authority": "outputs/e1-spine-exception/fork/experiments/round2/governors.py:TokenAuthority (HMAC, broker-held key)"
+  },
+  "overlay_policy": {
+    "requires_freshness_ttl_hours": 2,
+    "requires_env_opt_in": true,
+    "requires_policy_hash_match": true,
+    "authority_label": "diagnostic_shadow_overlay"
+  },
+  "notes": "Environment may tighten any floor; it may never weaken below these values. Threshold changes require a new policy version and a new hash."
+}

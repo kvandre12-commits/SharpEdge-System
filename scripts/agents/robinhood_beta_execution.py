@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.agents.agent_language_views import (
+    atomic_write_text,
     read_json,
     resolve_approval_decision,
     resolve_execution_plan,
@@ -40,7 +41,12 @@ OUT_JSON = OUTDIR / "robinhood_beta_execution.json"
 OUT_TXT = OUTDIR / "robinhood_beta_execution.txt"
 
 BETA_PROFILE = os.getenv("ROBINHOOD_BETA_PROFILE", "approval_gated_shadow")
-BETA_MAX_RISK_CAP_PCT = float(os.getenv("ROBINHOOD_BETA_MAX_RISK_CAP_PCT", "0.25"))
+try:
+    _env_beta_risk = float(os.getenv("ROBINHOOD_BETA_MAX_RISK_CAP_PCT", "0.25"))
+except ValueError:
+    _env_beta_risk = 0.25
+# Environment may tighten beta risk/requirements, never weaken them.
+BETA_MAX_RISK_CAP_PCT = min(_env_beta_risk, 0.25)
 BETA_REQUIRE_PRICE_LIMIT = os.getenv("ROBINHOOD_BETA_REQUIRE_PRICE_LIMIT", "1") == "1"
 BETA_REQUIRE_DEFINED_RISK = os.getenv("ROBINHOOD_BETA_REQUIRE_DEFINED_RISK", "1") == "1"
 
@@ -265,6 +271,7 @@ def build_payload() -> dict[str, Any]:
 
     return {
         "schema_version": "robinhood_beta_execution.v1",
+        "governance_policy": __import__("scripts.agents.governance_policy", fromlist=["policy_binding"]).policy_binding(),
         "created_ts": utc_now(),
         "beta_profile": BETA_PROFILE,
         "beta_stage": stage,
@@ -288,10 +295,12 @@ def build_payload() -> dict[str, Any]:
         "blocking_reasons": approval.get("blocking_reasons", []),
         "risk_flags": approval.get("risk_flags", []),
         "beta_capabilities": {
-            "read_account_status": bridge_available,
-            "read_positions": bridge_available,
-            "read_option_chain": bridge_available,
-            "monitor_quotes": bridge_available,
+            # Bridge availability alone never grants read capabilities;
+            # canonical approval permission must affirmatively allow each read.
+            "read_account_status": bridge_available and bool(approval.get("permissions", {}).get("read_account_status")),
+            "read_positions": bridge_available and bool(approval.get("permissions", {}).get("read_positions")),
+            "read_option_chain": bridge_available and bool(approval.get("permissions", {}).get("read_option_chain")),
+            "monitor_quotes": bridge_available and bool(approval.get("permissions", {}).get("monitor_quotes")),
             "create_order_draft": create_order_draft_allowed,
             "submit_order": False,
             "replace_order": False,
@@ -339,6 +348,7 @@ def render_text(payload: dict[str, Any]) -> str:
         "\n".join(
             [
                 "ROBINHOOD BETA EXECUTION HANDOFF",
+                "ADVISORY SHADOW ONLY — approval_decision remains the sole permission gate.",
                 f"Created: {payload['created_ts']}",
                 f"Symbol: {payload['symbol']}",
                 f"Beta profile: {payload['beta_profile']}",
@@ -372,8 +382,8 @@ def render_text(payload: dict[str, Any]) -> str:
 def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
     payload = build_payload()
-    OUT_JSON.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-    OUT_TXT.write_text(render_text(payload), encoding="utf-8")
+    atomic_write_text(OUT_JSON, json.dumps(payload, indent=2, sort_keys=True))
+    atomic_write_text(OUT_TXT, render_text(payload))
     print(json.dumps(payload, indent=2, sort_keys=True))
     print(f"robinhood_beta_stage={payload['beta_stage']}")
 

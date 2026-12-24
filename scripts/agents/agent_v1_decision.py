@@ -25,9 +25,25 @@ HEALTH_WARNINGS = OUTDIR / "health" / "warnings.log"
 OUT_JSON = OUTDIR / "agent_v1_decision.json"
 OUT_TXT = OUTDIR / "agent_v1_decision.txt"
 
-MAX_CURRENT_AGE_DAYS = int(os.getenv("AGENT_V1_MAX_CURRENT_AGE_DAYS", "3"))
-MAX_OPTIONS_AGE_DAYS = int(os.getenv("AGENT_V1_MAX_OPTIONS_AGE_DAYS", "7"))
-MIN_STANDARD_SAMPLE_N = int(os.getenv("AGENT_V1_MIN_STANDARD_SAMPLE_N", "30"))
+# Governance floors/ceilings: environment may tighten gates, never weaken them.
+_FLOOR_MAX_CURRENT_AGE_DAYS = 3
+_FLOOR_MAX_OPTIONS_AGE_DAYS = 7
+_FLOOR_MIN_STANDARD_SAMPLE_N = 30
+try:
+    _env_max_current = int(os.getenv("AGENT_V1_MAX_CURRENT_AGE_DAYS", str(_FLOOR_MAX_CURRENT_AGE_DAYS)))
+except ValueError:
+    _env_max_current = _FLOOR_MAX_CURRENT_AGE_DAYS
+try:
+    _env_max_options = int(os.getenv("AGENT_V1_MAX_OPTIONS_AGE_DAYS", str(_FLOOR_MAX_OPTIONS_AGE_DAYS)))
+except ValueError:
+    _env_max_options = _FLOOR_MAX_OPTIONS_AGE_DAYS
+try:
+    _env_min_sample = int(os.getenv("AGENT_V1_MIN_STANDARD_SAMPLE_N", str(_FLOOR_MIN_STANDARD_SAMPLE_N)))
+except ValueError:
+    _env_min_sample = _FLOOR_MIN_STANDARD_SAMPLE_N
+MAX_CURRENT_AGE_DAYS = min(_env_max_current, _FLOOR_MAX_CURRENT_AGE_DAYS)
+MAX_OPTIONS_AGE_DAYS = min(_env_max_options, _FLOOR_MAX_OPTIONS_AGE_DAYS)
+MIN_STANDARD_SAMPLE_N = max(_env_min_sample, _FLOOR_MIN_STANDARD_SAMPLE_N)
 
 
 def utc_now() -> datetime:
@@ -58,9 +74,9 @@ def monitor_bridge_status(monitor: dict[str, Any]) -> dict[str, Any]:
     bridge = handoff.get("bridge_status", {})
     if not isinstance(bridge, dict) or not bridge:
         return {
-            "available": True,
+            "available": False,
             "status": "legacy_unknown",
-            "fallback_mode": handoff.get("fallback_mode", "mcp_quote_monitoring"),
+            "fallback_mode": handoff.get("fallback_mode", "artifact_only_manual_review"),
         }
     return {
         "available": bool(bridge.get("available")),
@@ -230,6 +246,9 @@ def input_freshness(
         if age is None:
             status = "missing_or_invalid"
             reason = "missing_or_invalid_date"
+        elif age < 0:
+            status = "future_dated"
+            reason = "future_dated_input"
         elif age > max_age:
             status = "stale"
             reason = "age_exceeds_threshold"
@@ -256,6 +275,17 @@ def stale_inputs(
         for item in input_freshness(monitor, context)
         if item["status"] != "current"
     ]
+
+
+def freshness_tier(item: dict[str, Any]) -> str:
+    """Classify a freshness input as live-hard vs daily-research advisory.
+
+    The monitoring inputs below are daily research artifacts. Their staleness
+    degrades research context; it must never be reported as a live-feed
+    failure. Live price/options/gamma freshness is owned by the cockpit
+    market-data guard (trade_permission). No input here is live-hard.
+    """
+    return "daily_research_advisory"
 
 
 def build_contract() -> dict[str, Any]:
@@ -299,6 +329,8 @@ def build_contract() -> dict[str, Any]:
         risk_flags.append("low_sample")
 
     freshness_inputs = input_freshness(monitor, context)
+    for item in freshness_inputs:
+        item["tier"] = freshness_tier(item)
     stale = [item for item in freshness_inputs if item["status"] != "current"]
     if stale:
         blocking_reasons.append("stale_or_missing_inputs")
@@ -330,6 +362,7 @@ def build_contract() -> dict[str, Any]:
 
     return {
         "schema_version": "agentic_ai_v1.0",
+        "governance_policy": __import__("scripts.agents.governance_policy", fromlist=["policy_binding"]).policy_binding(),
         "created_ts": utc_now().isoformat(),
         "symbol": SYMBOL,
         "decision": decision,
@@ -400,10 +433,13 @@ def render_text(contract: dict[str, Any]) -> str:
 def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
     contract = build_contract()
-    OUT_JSON.write_text(
-        json.dumps(contract, indent=2, sort_keys=True), encoding="utf-8"
-    )
-    OUT_TXT.write_text(render_text(contract), encoding="utf-8")
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.agents.agent_language_views import atomic_write_text
+
+    atomic_write_text(OUT_JSON, json.dumps(contract, indent=2, sort_keys=True))
+    atomic_write_text(OUT_TXT, render_text(contract))
     print(json.dumps(contract, indent=2, sort_keys=True))
     print(f"agent_v1_decision={contract['decision']}")
 
