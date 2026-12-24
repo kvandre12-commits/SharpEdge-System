@@ -269,6 +269,30 @@ class RobinhoodBetaExecutionTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+        (outputs / "approval_decision.json").write_text(
+            json.dumps(
+                {
+                    "symbol": "SPY",
+                    "decision": "operator_confirm_required" if trade_allowed else "hold",
+                    "trade_allowed": trade_allowed,
+                    "broker_order_allowed": False,
+                    "required_human_action": "confirm_order" if trade_allowed else "none",
+                    "permissions": {
+                        "read_account_status": bridge_available,
+                        "read_positions": bridge_available,
+                        "read_option_chain": bridge_available,
+                        "monitor_quotes": bridge_available,
+                        "place_order": False,
+                    },
+                    "risk_limits": {"max_capital_risk_pct": contract_risk, "risk_state": "PROBE"},
+                    "blocking_reasons": [] if trade_allowed else ["controller_hold"],
+                    "risk_flags": [],
+                    "freshness": {},
+                    "created_ts": "2999-01-01T00:00:00+00:00",
+                }
+            ),
+            encoding="utf-8",
+        )
         (outputs / "morning_open_dashboard.json").write_text(
             json.dumps({"readiness": "review" if trade_allowed else "blocked"}),
             encoding="utf-8",

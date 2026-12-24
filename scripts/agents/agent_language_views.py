@@ -3,18 +3,57 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 
 def read_json(path: Path) -> dict[str, Any]:
+    return read_json_status(path)["payload"]
+
+
+def read_json_status(path: Path) -> dict[str, Any]:
+    """Read JSON without hiding corruption behind the same value as missing.
+
+    Returns payload plus a status in {ok, missing, corrupt, invalid_shape}.
+    Non-dict JSON is treated as invalid_shape for artifact consumers.
+    """
     if not path.exists():
-        return {}
+        return {"status": "missing", "payload": {}, "error": None}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {}
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        return {"status": "corrupt", "payload": {}, "error": str(exc)}
+    if not isinstance(payload, dict):
+        return {"status": "invalid_shape", "payload": {}, "error": "top-level JSON is not an object"}
+    return {"status": "ok", "payload": payload, "error": None}
+
+
+def sha256_file(path: Path) -> str | None:
+    if not path.exists() or not path.is_file():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Publish text via a same-directory temp file, fsync, and rename."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    with tmp.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 def derive_readiness(operator_action: str) -> str:
@@ -77,25 +116,45 @@ def resolve_approval_decision(
     approval_decision_path: Path,
     contract_path: Path,
 ) -> dict[str, Any]:
-    approval = read_json(approval_decision_path)
-    if approval:
-        return approval
+    approval_status = read_json_status(approval_decision_path)
+    approval = approval_status["payload"]
+    if approval_status["status"] == "ok" and approval:
+        resolved = dict(approval)
+        resolved.setdefault("resolution_source", "canonical")
+        return resolved
+    if approval_status["status"] in {"corrupt", "invalid_shape"}:
+        # Corruption must never be silently reconstructed into permission.
+        # Missing canonical approval may fall back for legacy continuity;
+        # a present-but-unreadable authority artifact is a hard stop.
+        return {
+            "symbol": "SPY",
+            "decision": "blocked",
+            "trade_allowed": False,
+            "broker_order_allowed": False,
+            "required_human_action": "none",
+            "permissions": {},
+            "risk_limits": {"max_capital_risk_pct": 0.0, "risk_state": "missing"},
+            "blocking_reasons": ["approval_corrupt"],
+            "risk_flags": ["freshness_gate_failed"],
+            "freshness": {},
+            "resolution_source": f"invalid_generation:{approval_status['status']}",
+        }
 
-    contract = read_json(contract_path)
+    # OBS-01 residual (settlement): missing canonical authority fails closed.
+    # Legacy fallback may still render informational state elsewhere, but it
+    # must never manufacture affirmative permission.
     return {
-        "symbol": contract.get("symbol", "SPY"),
-        "decision": contract.get("decision", "missing"),
-        "trade_allowed": bool(contract.get("trade_allowed")),
-        "broker_order_allowed": bool(contract.get("broker_order_allowed")),
-        "required_human_action": contract.get("required_human_action", "none"),
-        "permissions": contract.get("permissions", {}),
-        "risk_limits": {
-            "max_capital_risk_pct": contract.get("max_capital_risk_pct", 0.0),
-            "risk_state": contract.get("risk_state", "missing"),
-        },
-        "blocking_reasons": contract.get("blocking_reasons", []),
-        "risk_flags": contract.get("risk_flags", []),
-        "freshness": contract.get("freshness", {}),
+        "symbol": "SPY",
+        "decision": "blocked",
+        "trade_allowed": False,
+        "broker_order_allowed": False,
+        "required_human_action": "none",
+        "permissions": {},
+        "risk_limits": {"max_capital_risk_pct": 0.0, "risk_state": "missing"},
+        "blocking_reasons": ["approval_missing"],
+        "risk_flags": ["freshness_gate_failed"],
+        "freshness": {},
+        "resolution_source": "invalid_generation:missing",
     }
 
 
