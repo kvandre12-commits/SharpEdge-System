@@ -97,14 +97,23 @@ def authority_key() -> bytes:
         return env_key.encode()
     key_file = Path(__file__).resolve().parents[2] / "outputs" / ".authority_key"
     if key_file.exists():
+        if key_file.stat().st_mode & 0o077:
+            raise RuntimeError("authority key file permissions too open (group/other access); require 0600")
         return key_file.read_bytes().strip()
     # No silent public trust root (Track C FAIL): fail closed.
     raise RuntimeError("authority key unavailable: set SHARPEDGE_AUTHORITY_KEY or provision outputs/.authority_key")
 
 
+_MAC_EXCLUDED_KEYS = ("authority_mac", "authority_mac_alg", "resolution_source")
+
+
+def _mac_canonical(payload: dict) -> dict:
+    return {k: v for k, v in payload.items() if k not in _MAC_EXCLUDED_KEYS}
+
+
 def sign_authority_payload(payload: dict) -> str:
     import json as _json
-    canonical = _json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    canonical = _json.dumps(_mac_canonical(payload), sort_keys=True, separators=(",", ":"))
     return hmac.new(authority_key(), canonical.encode(), hashlib.sha256).hexdigest()
 
 
@@ -115,5 +124,4 @@ def verify_authority_payload(payload: dict, mac: object) -> bool:
         authority_key()
     except RuntimeError:
         return False
-    unsigned = {k: v for k, v in payload.items() if k not in ("authority_mac", "authority_mac_alg")}
-    return hmac.compare_digest(sign_authority_payload(unsigned), mac)
+    return hmac.compare_digest(sign_authority_payload(payload), mac)

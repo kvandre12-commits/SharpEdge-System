@@ -534,6 +534,36 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
         self.assertEqual(card2["state"], "BLOCKED")
 
 
+    def test_resolved_signed_approval_reaches_card_trigger(self) -> None:
+        # Regression (VERDICT4): resolver annotates resolution_source onto
+        # the signed payload; card MAC check must not false-block it.
+        from scripts.agents.operator_decision_card import build_card
+        from scripts.agents.writer_authority import sign_authority_payload
+        now = datetime.now(UTC)
+        payload = {"object_name": "approval_decision", "schema_version": "agent_language.v1",
+                   "authority": "authoritative_permission_gate", "symbol": "SPY",
+                   "decision": "permit", "trade_allowed": True, "broker_order_allowed": False,
+                   "required_human_action": "none", "permissions": {"place_order": False},
+                   "blocking_reasons": [], "risk_flags": [],
+                   "risk_limits": {"max_capital_risk_pct": 0.2, "risk_state": "PROBE"},
+                   "freshness": {}, "created_ts": now.isoformat()}
+        payload["authority_mac"] = sign_authority_payload(payload)
+        with tempfile.TemporaryDirectory() as tmp:
+            approval, contract = self._valid_generation(Path(tmp), payload)
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertEqual(resolved.get("resolution_source"), "canonical")
+            signal = {"ts": now.isoformat(), "symbol": "SPY", "spot": 101.0, "vwap": 100.0,
+                      "ema9": 100.5, "ema20": 99.5, "ema9_slope_5": 0.2,
+                      "entry_setup_tag": "X", "entry_setup_bias": "calls",
+                      "gamma_regime": "negative", "vol_mult": 1.8, "mom15": 0.2}
+            expr = {"branch_expressions": [{"direction": "CALLS", "structure_family": "call_debit_spread",
+                    "structure_label": "101/103 call debit spread",
+                    "expression_objective": "defined-risk upside participation",
+                    "greek_dollar_plan": {"defined_risk": {"max_loss_dollars": 75}}}]}
+            card = build_card(signal, expr, resolved, now=now)
+            self.assertEqual(card["state"], "TRIGGER_READY")
+
+
 
 if __name__ == "__main__":
     unittest.main()
