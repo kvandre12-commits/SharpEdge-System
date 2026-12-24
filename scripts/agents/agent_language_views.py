@@ -160,6 +160,52 @@ def resolve_workflow_state(
     }
 
 
+def _blocked_approval(reason: str, source: str) -> dict[str, Any]:
+    return {
+        "symbol": "SPY",
+        "decision": "blocked",
+        "trade_allowed": False,
+        "broker_order_allowed": False,
+        "required_human_action": "none",
+        "permissions": {},
+        "risk_limits": {"max_capital_risk_pct": 0.0, "risk_state": "missing"},
+        "blocking_reasons": [reason],
+        "risk_flags": ["freshness_gate_failed"],
+        "freshness": {},
+        "resolution_source": source,
+    }
+
+
+def validate_approval_schema(approval: dict[str, Any]) -> list[str]:
+    """Strict identity/type/coherence validation (OBS-08 residual).
+
+    A canonical approval must carry the expected object identity, the
+    authoritative permission-gate label, boolean permission fields, and
+    coherent permission combinations. Anything else is schema-invalid.
+    """
+    problems: list[str] = []
+    if approval.get("object_name") != "approval_decision":
+        problems.append("object_name_mismatch")
+    if approval.get("schema_version") != "agent_language.v1":
+        problems.append("schema_version_mismatch")
+    if approval.get("authority") != "authoritative_permission_gate":
+        problems.append("authority_label_mismatch")
+    if not isinstance(approval.get("trade_allowed"), bool):
+        problems.append("trade_allowed_not_bool")
+    if not isinstance(approval.get("broker_order_allowed"), bool):
+        problems.append("broker_order_allowed_not_bool")
+    perms = approval.get("permissions")
+    if not isinstance(perms, dict):
+        problems.append("permissions_not_object")
+    elif perms.get("place_order") is True:
+        problems.append("place_order_permission_present")
+    if approval.get("broker_order_allowed") is True and not approval.get("trade_allowed"):
+        problems.append("broker_without_trade_permission")
+    if approval.get("trade_allowed") and approval.get("blocking_reasons"):
+        problems.append("trade_allowed_with_blockers")
+    return problems
+
+
 def resolve_approval_decision(
     approval_decision_path: Path,
     contract_path: Path,
@@ -167,6 +213,23 @@ def resolve_approval_decision(
     approval_status = read_json_status(approval_decision_path)
     approval = approval_status["payload"]
     if approval_status["status"] == "ok" and approval:
+        # Generation integrity (OBS-04): if a settlement manifest exists
+        # beside this artifact, it must verify; tamper/mixed generation
+        # fails closed at every authority-consuming resolver.
+        manifest_path = approval_decision_path.parent / "generation_manifest.json"
+        if manifest_path.exists():
+            verdict = verify_generation_manifest(manifest_path)
+            if not verdict["valid"]:
+                return _blocked_approval("generation_manifest_invalid", "invalid_generation:manifest")
+        schema_problems = validate_approval_schema(approval)
+        if schema_problems:
+            blocked = _blocked_approval("approval_schema_invalid", "invalid_generation:schema")
+            blocked["schema_problems"] = schema_problems
+            return blocked
+        if approval_is_expired(approval):
+            blocked = _blocked_approval("approval_expired", "invalid_generation:expired")
+            blocked["symbol"] = approval.get("symbol", "SPY")
+            return blocked
         resolved = dict(approval)
         resolved.setdefault("resolution_source", "canonical")
         return resolved

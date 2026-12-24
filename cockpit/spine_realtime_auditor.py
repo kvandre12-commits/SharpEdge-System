@@ -278,8 +278,11 @@ def build_adjustment_overlay(
             "samples": row.get("samples"),
             "hit_rate": row.get("hit_rate"),
         }
+    import hashlib as _hl
+    _pol = Path(__file__).resolve().parents[1] / "governance" / "observer_policy.v1.json"
     return {
         "schema": "sharpedge.spine_realtime_adjustments.v1",
+        "governance_policy_sha256": _hl.sha256(_pol.read_bytes()).hexdigest() if _pol.exists() else None,
         "generated_at": _utc_now_iso(),
         "authority": "diagnostic_shadow_overlay",
         "enabled": bool(adjustments),

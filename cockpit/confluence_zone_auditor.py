@@ -212,8 +212,12 @@ def build_weight_overlay(
 ) -> dict[str, Any]:
     adjustments = summary.get("adjustments") or {}
     active = any(a.get("multiplier", 1.0) != 1.0 for a in adjustments.values())
+    import hashlib as _hl
+
+    _pol = ROOT / "governance" / "observer_policy.v1.json"
     return {
         "schema": ADJUSTMENT_SCHEMA,
+        "governance_policy_sha256": _hl.sha256(_pol.read_bytes()).hexdigest() if _pol.exists() else None,
         "generated_at": utc_now_iso(),
         "authority": SHADOW_AUTHORITY,
         "enabled": bool(active),
