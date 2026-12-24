@@ -564,6 +564,34 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
             self.assertEqual(card["state"], "TRIGGER_READY")
 
 
+    def test_key_file_mode_enforced(self) -> None:
+        # Mutation C killer (VERDICT5): removing the mode check must fail here.
+        import subprocess as _sp, tempfile as _tf, shutil as _sh
+        child = (
+            "from scripts.agents.writer_authority import authority_key\n"
+            "try:\n"
+            "    authority_key(); print('LOADED')\n"
+            "except RuntimeError:\n"
+            "    print('REFUSED')\n"
+        )
+        with _tf.TemporaryDirectory() as td:
+            stage = Path(td)
+            (stage / "scripts" / "agents").mkdir(parents=True)
+            (stage / "outputs").mkdir()
+            _sh.copy("scripts/agents/writer_authority.py", stage / "scripts" / "agents" / "writer_authority.py")
+            (stage / "scripts" / "__init__.py").write_text("", encoding="utf-8")
+            (stage / "scripts" / "agents" / "__init__.py").write_text("", encoding="utf-8")
+            (stage / "outputs" / ".authority_key").write_bytes(b"k" * 32)
+            os.chmod(stage / "outputs" / ".authority_key", 0o644)
+            script = stage / "child.py"; script.write_text(child, encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k != "SHARPEDGE_AUTHORITY_KEY"}
+            r = _sp.run([sys.executable, str(script)], capture_output=True, text=True, cwd=str(stage), env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.strip(), "REFUSED")
+            os.chmod(stage / "outputs" / ".authority_key", 0o600)
+            r2 = _sp.run([sys.executable, str(script)], capture_output=True, text=True, cwd=str(stage), env=env)
+            self.assertEqual(r2.stdout.strip(), "LOADED")
+
 
 if __name__ == "__main__":
     unittest.main()
