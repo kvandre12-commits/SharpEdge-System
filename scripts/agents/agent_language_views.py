@@ -56,6 +56,33 @@ def atomic_write_text(path: Path, text: str) -> None:
         os.close(dir_fd)
 
 
+def verify_generation_manifest(manifest_path: Path) -> dict[str, Any]:
+    """Reader-side integrity verification for a settled generation bundle.
+
+    Returns {valid, problems[], entries[]} — valid only if every listed
+    file exists and its current SHA-256 matches the manifest. Consumers
+    should treat invalid as BLOCKED (mixed/tampered generation).
+    """
+    status = read_json_status(manifest_path)
+    if status["status"] != "ok":
+        return {"valid": False, "problems": [f"manifest_{status['status']}"], "entries": []}
+    manifest = status["payload"]
+    problems: list[str] = []
+    entries = manifest.get("entries") or []
+    if not entries:
+        problems.append("manifest_empty")
+    for entry in entries:
+        rel = entry.get("path")
+        expected = entry.get("sha256")
+        path = Path(rel) if rel else None
+        actual = sha256_file(path) if path else None
+        if actual is None:
+            problems.append(f"missing:{rel}")
+        elif actual != expected:
+            problems.append(f"hash_mismatch:{rel}")
+    return {"valid": not problems, "problems": problems, "entries": entries}
+
+
 def derive_readiness(operator_action: str) -> str:
     if operator_action == "review_trade_plan":
         return "review"

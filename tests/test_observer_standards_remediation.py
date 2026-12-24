@@ -181,6 +181,26 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
         self.assertEqual(summary["support_weight"], 0)
 
 
+    def test_generation_manifest_verifies_and_detects_tamper(self) -> None:
+        from scripts.agents import agent_language_objects as lang
+        from scripts.agents.agent_language_views import verify_generation_manifest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp) / "outputs"
+            outputs.mkdir(parents=True)
+            a = outputs / "a.json"; b = outputs / "b.json"
+            a.write_text(json.dumps({"x": 1}), encoding="utf-8")
+            b.write_text(json.dumps({"y": 2}), encoding="utf-8")
+            with patch.object(lang, "OUTDIR", outputs):
+                manifest = lang.write_generation_manifest([a, b])
+            ok = verify_generation_manifest(manifest)
+            self.assertTrue(ok["valid"], ok["problems"])
+            a.write_text(json.dumps({"x": 999}), encoding="utf-8")
+            bad = verify_generation_manifest(manifest)
+            self.assertFalse(bad["valid"])
+            self.assertTrue(any("hash_mismatch" in x for x in bad["problems"]))
+
+
 
 if __name__ == "__main__":
     unittest.main()

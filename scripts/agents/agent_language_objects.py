@@ -222,9 +222,14 @@ def build_workflow_state(inputs: dict[str, Any], run_id: str) -> dict[str, Any]:
                 ),
             },
             "evidence": {
+                # Lineage labels prevent presence-score laundering: controller
+                # confidence is artifact presence, copied once with provenance.
                 "artifact_readiness_confidence": controller.get("confidence", 0.0),
+                "artifact_readiness_source": "controller_presence_score",
                 "evidence_quality": contract.get("confidence_evidence_quality", 0.0),
+                "evidence_quality_source": "copied_from_agent_v1_contract",
                 "trade_edge_confidence": contract.get("confidence_trade_edge", 0.0),
+                "trade_edge_source": "copied_from_agent_v1_contract",
             },
             "blockers": contract.get("blocking_reasons", []),
             "risk_flags": contract.get("risk_flags", []),
@@ -391,6 +396,7 @@ def render_workflow_state(payload: dict[str, Any]) -> str:
     return "\n".join(
         [
             "WORKFLOW STATE",
+            "INFORMATIONAL ONLY — approval_decision remains the sole permission gate.",
             f"Run id: {payload['run_id']}",
             f"Symbol: {payload['symbol']}",
             f"Lifecycle stage: {state['lifecycle_stage']}",
@@ -407,6 +413,7 @@ def render_execution_plan(payload: dict[str, Any]) -> str:
     prereqs = payload["prerequisites"]
     lines = [
         "EXECUTION PLAN",
+        "ADVISORY ONLY — approval_decision remains the sole permission gate.",
         f"Run id: {payload['run_id']}",
         f"Symbol: {payload['symbol']}",
         f"Plan status: {payload['plan_status']}",
@@ -452,9 +459,40 @@ def render_journal(payload: dict[str, Any]) -> str:
     ) + "\n"
 
 
+def write_generation_manifest(paths: list[Path]) -> Path:
+    """Write outputs/generation_manifest.json LAST (atomic settlement seal).
+
+    Reader-side verification recomputes every listed hash; any mismatch or
+    missing entry means the bundle is not a settled generation.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.agents.agent_language_views import atomic_write_text, sha256_file
+
+    entries = []
+    for p in paths:
+        entries.append({"path": str(p), "sha256": sha256_file(p), "bytes": p.stat().st_size if p.exists() else None})
+    manifest = {
+        "schema": "sharpedge.generation_manifest.v1",
+        "generated_at": utc_now(),
+        "entries": entries,
+        "complete": all(e["sha256"] for e in entries),
+    }
+    out = OUTDIR / "generation_manifest.json"
+    atomic_write_text(out, json.dumps(manifest, indent=2, sort_keys=True))
+    return out
+
+
 def write_object(json_path: Path, txt_path: Path, payload: dict[str, Any], text: str) -> None:
-    json_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-    txt_path.write_text(text, encoding="utf-8")
+    # Atomic publication: temp file + fsync + rename (shared helper).
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.agents.agent_language_views import atomic_write_text
+
+    atomic_write_text(json_path, json.dumps(payload, indent=2, sort_keys=True))
+    atomic_write_text(txt_path, text)
 
 
 def main() -> None:
@@ -483,6 +521,14 @@ def main() -> None:
         JOURNAL_TXT,
         objects["journal"],
         render_journal(objects["journal"]),
+    )
+    write_generation_manifest(
+        [
+            WORKFLOW_STATE_JSON,
+            EXECUTION_PLAN_JSON,
+            APPROVAL_DECISION_JSON,
+            JOURNAL_JSON,
+        ]
     )
     print(json.dumps(objects, indent=2, sort_keys=True))
     print(f"agent_language_run_id={objects['approval_decision']['run_id']}")
