@@ -108,12 +108,32 @@ def _apply_weight_overlay(
     live acceptance (``authority_multiplier``) is never touched.
     """
     applied: list[dict[str, Any]] = []
+    # Expiry: env enablement alone never activates a stale overlay.
+    raw_gen = overlay.get("generated_at") if isinstance(overlay, dict) else None
+    fresh = False
+    if isinstance(raw_gen, str) and raw_gen:
+        try:
+            from datetime import UTC, datetime, timedelta
+
+            _p = datetime.fromisoformat(raw_gen.replace("Z", "+00:00"))
+            if _p.tzinfo is None:
+                _p = _p.replace(tzinfo=UTC)
+            _age = datetime.now(UTC) - _p.astimezone(UTC)
+            fresh = timedelta(0) <= _age <= timedelta(hours=2)
+        except ValueError:
+            fresh = False
+    import hashlib as _hl2
+    _pol2 = Path(__file__).resolve().parents[1] / "governance" / "observer_policy.v1.json"
+    _expected2 = _hl2.sha256(_pol2.read_bytes()).hexdigest() if _pol2.exists() else None
     if (
         not overlay
         or overlay.get("schema") != _ADJUSTMENT_SCHEMA
         or overlay.get("authority") != _SHADOW_AUTHORITY
         or not overlay.get("enabled")
         or not _confluence_overlay_enabled()
+        or not fresh
+        or not _expected2
+        or overlay.get("governance_policy_sha256") != _expected2
     ):
         return points, applied
     adjustments = overlay.get("adjustments") or {}

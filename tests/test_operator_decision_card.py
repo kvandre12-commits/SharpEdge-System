@@ -61,7 +61,7 @@ def test_approved_confirmed_calls_selects_quote_validated_debit_spread():
     card = build_card(
         _signal(),
         _expression(),
-        {"trade_allowed": True, "broker_order_allowed": False, "decision": "permit"},
+        {"trade_allowed": True, "broker_order_allowed": False, "decision": "permit", "created_ts": NOW.isoformat()},
         now=NOW,
     )
 
@@ -81,7 +81,7 @@ def test_upside_exhaustion_maps_to_puts_and_bearish_confirmation():
             entry_setup_bias="watch for reversal DOWN (puts)",
         ),
         _expression(direction="PUTS", family="long_put"),
-        {"trade_allowed": True},
+        {"trade_allowed": True, "created_ts": NOW.isoformat()},
         now=NOW,
     )
 
@@ -95,7 +95,7 @@ def test_stale_signal_blocks_otherwise_ready_card():
     card = build_card(
         _signal(ts=(NOW - timedelta(minutes=3)).isoformat()),
         _expression(),
-        {"trade_allowed": True},
+        {"trade_allowed": True, "created_ts": NOW.isoformat()},
         now=NOW,
     )
 
@@ -104,7 +104,7 @@ def test_stale_signal_blocks_otherwise_ready_card():
 
 
 def test_html_is_one_screen_semantic_artifact():
-    card = build_card(_signal(), _expression(), {"trade_allowed": True}, now=NOW)
+    card = build_card(_signal(), _expression(), {"trade_allowed": True, "created_ts": NOW.isoformat()}, now=NOW)
 
     page = render_html(card)
 

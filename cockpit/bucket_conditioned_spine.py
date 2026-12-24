@@ -152,10 +152,38 @@ def _load_realtime_adjustment_overlay() -> dict[str, Any]:
         return {}
 
 
+OVERLAY_TTL_HOURS = 2
+
+
+def _overlay_fresh(overlay: dict[str, Any]) -> bool:
+    raw = overlay.get("generated_at")
+    if not isinstance(raw, str) or not raw:
+        return False
+    try:
+        from datetime import UTC, datetime, timedelta
+
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        age = datetime.now(UTC) - parsed.astimezone(UTC)
+        return timedelta(0) <= age <= timedelta(hours=OVERLAY_TTL_HOURS)
+    except ValueError:
+        return False
+
+
 def _apply_realtime_adjustments(
     profile: dict[str, float], overlay: dict[str, Any]
 ) -> tuple[dict[str, float], list[dict[str, Any]]]:
     if not overlay or overlay.get("authority") != "diagnostic_shadow_overlay":
+        return profile, []
+    if not _overlay_fresh(overlay):
+        return profile, []
+    # OBS-06: authenticated policy authorization — overlay must bind the
+    # hash-pinned governance policy hash; env opt-in alone is insufficient.
+    import hashlib as _hl
+    _pol = Path(__file__).resolve().parents[1] / "governance" / "observer_policy.v1.json"
+    _expected = _hl.sha256(_pol.read_bytes()).hexdigest() if _pol.exists() else None
+    if not _expected or overlay.get("governance_policy_sha256") != _expected:
         return profile, []
     if not overlay.get("enabled"):
         return profile, []

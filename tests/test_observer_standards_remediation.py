@@ -201,6 +201,36 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
             self.assertTrue(any("hash_mismatch" in x for x in bad["problems"]))
 
 
+    def test_writer_boundary_classifies_and_token_verifies(self) -> None:
+        from scripts.agents.writer_authority import WriterAuthority, classify_write
+
+        root = Path.cwd()
+        self.assertEqual(classify_write(root / "outputs/approval_decision.json", root), "canonical")
+        self.assertEqual(classify_write(root / "outputs/observer_drop.json", root), "observer")
+        self.assertEqual(classify_write(root / "outputs/evil.json", root), "forbidden")
+        auth = WriterAuthority()
+        content = b'{"x": 1}'
+        token = auth.issue("outputs/approval_decision.json", content)
+        self.assertTrue(auth.verify("outputs/approval_decision.json", content, token))
+        self.assertFalse(auth.verify("outputs/approval_decision.json", content, token))  # replay
+        token2 = auth.issue("outputs/approval_decision.json", content)
+        self.assertFalse(auth.verify("outputs/approval_decision.json", b'{"x": 2}', token2))  # tamper
+
+    def test_overlay_without_policy_hash_is_rejected(self) -> None:
+        profile = {"pressure_score": 0.10}
+        overlay = {
+            "authority": "diagnostic_shadow_overlay",
+            "enabled": True,
+            "generated_at": datetime.now(UTC).isoformat(),
+            "max_abs_weight_delta": 0.03,
+            "adjustments": {"pressure_score": {"weight_delta": 0.03}},
+        }
+        with patch.dict(os.environ, {spine.REALTIME_ADJUST_ENV: "1"}):
+            out, applied = spine._apply_realtime_adjustments(profile, overlay)
+        self.assertEqual(out["pressure_score"], 0.10)
+        self.assertEqual(applied, [])
+
+
 
 if __name__ == "__main__":
     unittest.main()

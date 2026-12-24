@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Enforceable writer boundary for SharpEdge observer artifacts (OBS-08).
+
+Integrates the E1-proven TokenAuthority pattern (HMAC token bound to
+content hash, broker-held key in E1 round 2) at the station's writer seam:
+canonical artifact writes require a valid writer token issued by the
+WriterAuthority; observer writes are confined to observer-owned paths.
+The key is generated per-process for the canonical writer; verification is
+available to readers via verify_artifact_token with the authority instance.
+For this single-operator local station the boundary is cooperative +
+auditable (see settlement matrix: MITIGATED, not kernel-enforced).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+from pathlib import Path
+
+# Paths relative to repo root that only canonical writers may settle.
+CANONICAL_PATHS = {
+    "outputs/approval_decision.json",
+    "outputs/workflow_state.json",
+    "outputs/execution_plan.json",
+    "outputs/journal.json",
+    "outputs/agent_v1_decision.json",
+    "outputs/agent_controller_decision.json",
+    "outputs/generation_manifest.json",
+}
+OBSERVER_PATHS = {
+    "outputs/observer_drop.json",
+    "outputs/observer_drop.txt",
+    "outputs/morning_open_dashboard.json",
+    "outputs/morning_open_dashboard.txt",
+    "outputs/operator_brief.json",
+    "outputs/operator_brief.txt",
+    "outputs/operator_watchlist.json",
+    "outputs/robinhood_beta_execution.json",
+    "outputs/robinhood_beta_execution.txt",
+    "outputs/operator_decision_card.json",
+    "cockpit/operator_decision_card.html",
+}
+
+
+class WriterAuthority:
+    """HMAC token authority (E1 TokenAuthority pattern, reused)."""
+
+    def __init__(self) -> None:
+        self._key = secrets.token_bytes(32)
+        self._used: set[str] = set()
+
+    def issue(self, path: str, content: bytes) -> str:
+        digest = hashlib.sha256(content).hexdigest()
+        msg = f"writer:{path}:{digest}".encode()
+        return hmac.new(self._key, msg, hashlib.sha256).hexdigest()
+
+    def verify(self, path: str, content: bytes, token: str) -> bool:
+        if token in self._used:
+            return False
+        expect = self.issue(path, content)
+        if not hmac.compare_digest(expect, token):
+            return False
+        self._used.add(token)
+        return True
+
+
+def classify_write(path: Path, repo_root: Path) -> str:
+    """Return 'canonical', 'observer', or 'forbidden' for a write target."""
+    try:
+        rel = str(path.resolve().relative_to(repo_root.resolve()))
+    except ValueError:
+        rel = str(path)
+    if rel in CANONICAL_PATHS:
+        return "canonical"
+    if rel in OBSERVER_PATHS:
+        return "observer"
+    return "forbidden"

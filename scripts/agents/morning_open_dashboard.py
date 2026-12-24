@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from scripts.agents.agent_language_views import (
+    atomic_write_text,
     read_json,
     resolve_approval_decision,
     resolve_execution_plan,
     resolve_journal,
     resolve_workflow_state,
+    sha256_file,
 )
 
 OUTDIR = Path("outputs")
@@ -38,12 +40,28 @@ def checklist_item(name: str, ok: bool, detail: str) -> dict[str, Any]:
     return {"name": name, "ok": bool(ok), "detail": detail}
 
 
+APPROVAL_TTL = __import__("datetime").timedelta(hours=12)
+
+
+def _approval_expired(approval: dict[str, Any]) -> bool:
+    created = approval.get("created_ts")
+    if not isinstance(created, str) or not created:
+        return True
+    try:
+        parsed = datetime.fromisoformat(created.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - parsed.astimezone(UTC)) > APPROVAL_TTL
+
+
 def resolve_dashboard_readiness(
     state_readiness: str,
     approval: dict[str, Any],
     stale_inputs: list[dict[str, Any]],
 ) -> str:
-    if stale_inputs or approval.get("blocking_reasons"):
+    if stale_inputs or approval.get("blocking_reasons") or _approval_expired(approval):
         return "blocked"
     if approval.get("trade_allowed"):
         return state_readiness if state_readiness in {"review", "monitor"} else "review"
@@ -98,6 +116,15 @@ def build_dashboard() -> dict[str, Any]:
 
     return {
         "schema_version": "morning_open_dashboard.v1",
+        "authority": "informational",
+        "generation_binding": {
+            "approval_sha256": sha256_file(APPROVAL_DECISION_JSON),
+            "contract_sha256": sha256_file(CONTRACT_JSON),
+            "approval_run_id": approval.get("run_id"),
+            "approval_created_ts": approval.get("created_ts"),
+            "approval_expired": _approval_expired(approval),
+            "resolution_source": approval.get("resolution_source", "canonical"),
+        },
         "created_ts": utc_now(),
         "readiness": readiness,
         "operator_action": operator_action,
@@ -143,6 +170,7 @@ def render_text(dashboard: dict[str, Any]) -> str:
     historical = dashboard.get("historical_hints", {})
     lines = [
         "SHARPEDGE MORNING OPEN DASHBOARD",
+        "INFORMATIONAL ONLY — approval_decision remains the sole permission gate.",
         f"Created: {dashboard['created_ts']}",
         f"Readiness: {dashboard['readiness']}",
         f"Operator action: {dashboard['operator_action']}",
@@ -177,8 +205,8 @@ def render_text(dashboard: dict[str, Any]) -> str:
 def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
     dashboard = build_dashboard()
-    OUT_JSON.write_text(json.dumps(dashboard, indent=2, sort_keys=True), encoding="utf-8")
-    OUT_TXT.write_text(render_text(dashboard), encoding="utf-8")
+    atomic_write_text(OUT_JSON, json.dumps(dashboard, indent=2, sort_keys=True))
+    atomic_write_text(OUT_TXT, render_text(dashboard))
     print(json.dumps(dashboard, indent=2, sort_keys=True))
     print(f"morning_open_readiness={dashboard['readiness']}")
 
