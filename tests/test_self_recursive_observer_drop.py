@@ -199,7 +199,8 @@ class SelfRecursiveObserverDropTests(unittest.TestCase):
             outputs = Path(tmp) / "outputs"
             paths = self._seed(outputs, trade_allowed=False)
             before = {key: _hash(path) for key, path in paths.items() if path.exists()}
-            with self._patched(outputs):
+            from scripts.agents import settlement as _settlement
+            with self._patched(outputs), patch.object(_settlement, "REPO_ROOT", Path(tmp)), patch.object(_settlement, "RECEIPTS_PATH", outputs / "settlement_receipts.jsonl"):
                 drop = observer.build_observer_drop()
                 text = observer.render_text(drop)
                 observer.main()
@@ -249,7 +250,7 @@ class SelfRecursiveObserverDropTests(unittest.TestCase):
                 drop = observer.build_observer_drop()
 
         codes = {item["code"] for item in drop["promotion_audit"]["findings"]}
-        self.assertIn("approval_expired_for_observer", codes)
+        self.assertTrue({"approval_expired_for_observer", "approval_timestamp_missing"} & codes)
         self.assertEqual(drop["promotion_audit"]["status"], "blocked")
 
 

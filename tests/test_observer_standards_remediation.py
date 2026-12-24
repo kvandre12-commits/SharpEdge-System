@@ -191,7 +191,8 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
             a = outputs / "a.json"; b = outputs / "b.json"
             a.write_text(json.dumps({"x": 1}), encoding="utf-8")
             b.write_text(json.dumps({"y": 2}), encoding="utf-8")
-            with patch.object(lang, "OUTDIR", outputs):
+            from scripts.agents import settlement as _settlement
+            with patch.object(lang, "OUTDIR", outputs), patch.object(_settlement, "REPO_ROOT", Path(tmp)), patch.object(_settlement, "RECEIPTS_PATH", outputs / "settlement_receipts.jsonl"):
                 manifest = lang.write_generation_manifest([a, b])
             ok = verify_generation_manifest(manifest)
             self.assertTrue(ok["valid"], ok["problems"])
@@ -294,6 +295,90 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
             out, applied = spine._apply_realtime_adjustments({"pressure_score": 0.10}, overlay)
         self.assertEqual(out["pressure_score"], 0.10)
         self.assertEqual(applied, [])
+
+
+    def test_fake_schema_approval_rejected_by_resolver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake = root / "approval_decision.json"
+            fake.write_text(json.dumps({"schema_version": "robinhood_beta_execution.v1",
+                "trade_allowed": True, "broker_order_allowed": False,
+                "permissions": {"place_order": True},
+                "created_ts": datetime.now(UTC).isoformat()}), encoding="utf-8")
+            contract = root / "contract.json"; contract.write_text("{}", encoding="utf-8")
+            resolved = resolve_approval_decision(fake, contract)
+            self.assertFalse(resolved["trade_allowed"])
+            self.assertEqual(resolved.get("resolution_source"), "invalid_generation:schema")
+
+    def test_settlement_seam_classifies_and_receipts(self) -> None:
+        from scripts.agents import settlement
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "outputs" / "observer_drop.json"
+            with patch.object(settlement, "REPO_ROOT", root), patch.object(settlement, "RECEIPTS_PATH", root / "outputs" / "settlement_receipts.jsonl"):
+                receipt = settlement.settle_artifact(target, '{"ok": true}')
+                self.assertEqual(receipt["kind"], "observer")
+                self.assertEqual(target.read_text(encoding="utf-8"), '{"ok": true}')
+                with self.assertRaises(PermissionError):
+                    settlement.settle_artifact(root / "outputs" / "evil.json", "x")
+
+    def test_tampered_generation_blocks_resolver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            approval = root / "approval_decision.json"
+            approval.write_text(json.dumps({
+                "object_name": "approval_decision", "schema_version": "agent_language.v1",
+                "authority": "authoritative_permission_gate", "symbol": "SPY",
+                "decision": "hold", "trade_allowed": False, "broker_order_allowed": False,
+                "required_human_action": "none",
+                "permissions": {"read_market_data": True, "place_order": False},
+                "blocking_reasons": ["controller_hold"], "risk_flags": [],
+                "risk_limits": {"max_capital_risk_pct": 0.0, "risk_state": "PROBE"},
+                "freshness": {"stale_inputs": []},
+                "created_ts": datetime.now(UTC).isoformat(), "run_id": "r1"}), encoding="utf-8")
+            from scripts.agents.agent_language_views import sha256_file
+            manifest = {"schema": "sharpedge.generation_manifest.v1", "generated_at": datetime.now(UTC).isoformat(),
+                        "complete": True, "entries": [{"path": "outputs/approval_decision.json", "sha256": "0"*64, "bytes": 1}]}
+            (root / "generation_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            contract = root / "contract.json"; contract.write_text("{}", encoding="utf-8")
+            resolved = resolve_approval_decision(approval, contract)
+            self.assertEqual(resolved.get("resolution_source"), "invalid_generation:manifest")
+            self.assertFalse(resolved["trade_allowed"])
+
+    def test_overlay_producers_emit_policy_hash(self) -> None:
+        from scripts.agents.governance_policy import policy_sha256
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("sra", Path("cockpit/spine_realtime_auditor.py"))
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        overlay = mod.build_adjustment_overlay({"x": {"weight_delta": 0.01, "action": "up", "samples": 9, "hit_rate": 0.6}}, 8)
+        self.assertEqual(overlay["governance_policy_sha256"], policy_sha256())
+
+
+    def test_env_cannot_weaken_floors_in_subprocess(self) -> None:
+        import subprocess as _sp
+        code = (
+            "from scripts.agents.agent_v1_decision import MIN_STANDARD_SAMPLE_N, MAX_CURRENT_AGE_DAYS;"
+            "from scripts.agents.controller_agent import MIN_CONTROLLER_CONFIDENCE;"
+            "print(MIN_STANDARD_SAMPLE_N, MAX_CURRENT_AGE_DAYS, MIN_CONTROLLER_CONFIDENCE)"
+        )
+        env = dict(os.environ, AGENT_V1_MIN_STANDARD_SAMPLE_N="0",
+                   AGENT_V1_MAX_CURRENT_AGE_DAYS="999", CONTROLLER_MIN_CONFIDENCE="0.01")
+        r = _sp.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=".")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sample_n, max_age, controller = r.stdout.split()
+        self.assertGreaterEqual(int(sample_n), 30)
+        self.assertLessEqual(int(max_age), 3)
+        self.assertGreaterEqual(float(controller), 0.55)
+
+    def test_approval_is_expired_helper_directly(self) -> None:
+        from scripts.agents.agent_language_views import approval_is_expired
+        fresh = {"created_ts": datetime.now(UTC).isoformat()}
+        old = {"created_ts": (datetime.now(UTC) - timedelta(days=2)).isoformat()}
+        future = {"created_ts": (datetime.now(UTC) + timedelta(days=1)).isoformat()}
+        self.assertFalse(approval_is_expired(fresh))
+        self.assertTrue(approval_is_expired(old))
+        self.assertTrue(approval_is_expired(future))
+        self.assertTrue(approval_is_expired({}))
 
 
 

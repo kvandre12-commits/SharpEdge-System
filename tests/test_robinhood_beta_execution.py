@@ -272,6 +272,9 @@ class RobinhoodBetaExecutionTests(unittest.TestCase):
         (outputs / "approval_decision.json").write_text(
             json.dumps(
                 {
+                    "object_name": "approval_decision",
+                    "schema_version": "agent_language.v1",
+                    "authority": "authoritative_permission_gate",
                     "symbol": "SPY",
                     "decision": "operator_confirm_required" if trade_allowed else "hold",
                     "trade_allowed": trade_allowed,

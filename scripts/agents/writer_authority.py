@@ -21,12 +21,19 @@ from pathlib import Path
 # Paths relative to repo root that only canonical writers may settle.
 CANONICAL_PATHS = {
     "outputs/approval_decision.json",
+    "outputs/approval_decision.txt",
     "outputs/workflow_state.json",
+    "outputs/workflow_state.txt",
     "outputs/execution_plan.json",
+    "outputs/execution_plan.txt",
     "outputs/journal.json",
+    "outputs/journal.txt",
     "outputs/agent_v1_decision.json",
+    "outputs/agent_v1_decision.txt",
     "outputs/agent_controller_decision.json",
+    "outputs/agent_controller_prompt.txt",
     "outputs/generation_manifest.json",
+    "outputs/settlement_receipts.jsonl",
 }
 OBSERVER_PATHS = {
     "outputs/observer_drop.json",
