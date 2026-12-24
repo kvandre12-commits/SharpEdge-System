@@ -47,8 +47,10 @@ except ValueError:
     _env_beta_risk = 0.25
 # Environment may tighten beta risk/requirements, never weaken them.
 BETA_MAX_RISK_CAP_PCT = min(_env_beta_risk, 0.25)
-BETA_REQUIRE_PRICE_LIMIT = os.getenv("ROBINHOOD_BETA_REQUIRE_PRICE_LIMIT", "1") == "1"
-BETA_REQUIRE_DEFINED_RISK = os.getenv("ROBINHOOD_BETA_REQUIRE_DEFINED_RISK", "1") == "1"
+# OBS-03 residual: requirements are policy constants. Env may not disable them;
+# the old *_REQUIRE_*=0 weakening path is removed (values recorded for audit).
+BETA_REQUIRE_PRICE_LIMIT = True
+BETA_REQUIRE_DEFINED_RISK = True
 
 
 def utc_now() -> str:

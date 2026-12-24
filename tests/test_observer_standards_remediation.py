@@ -231,6 +231,71 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
         self.assertEqual(applied, [])
 
 
+    def test_expired_approval_blocks_beta_draft(self) -> None:
+        # Build payload against a seeded temp outputs tree with expired approval.
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp) / "outputs"; outputs.mkdir(parents=True)
+            old_ts = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+            (outputs / "agent_v1_decision.json").write_text(json.dumps(
+                {"symbol": "SPY", "decision": "operator_confirm_required", "trade_allowed": True,
+                 "broker_order_allowed": False, "required_human_action": "confirm_order",
+                 "permissions": {"read_account_status": True, "read_positions": True,
+                                 "read_option_chain": True, "monitor_quotes": True, "place_order": False},
+                 "risk_limits": {"max_capital_risk_pct": 0.2, "risk_state": "PROBE"},
+                 "blocking_reasons": [], "risk_flags": [], "freshness": {}, "created_ts": old_ts}), encoding="utf-8")
+            (outputs / "approval_decision.json").write_text(json.dumps(
+                {"symbol": "SPY", "decision": "operator_confirm_required", "trade_allowed": True,
+                 "broker_order_allowed": False, "required_human_action": "confirm_order",
+                 "permissions": {"read_account_status": True, "read_positions": True,
+                                 "read_option_chain": True, "monitor_quotes": True, "place_order": False},
+                 "risk_limits": {"max_capital_risk_pct": 0.2, "risk_state": "PROBE"},
+                 "blocking_reasons": [], "risk_flags": [], "freshness": {}, "created_ts": old_ts}), encoding="utf-8")
+            (outputs / "robinhood_fvg_monitor.json").write_text(json.dumps(
+                {"options_context": {"dte_min": 0, "dte_max": 1},
+                 "robinhood_mcp_handoff": {"bridge_status": {"available": True, "status": "ready", "fallback_mode": "mcp_quote_monitoring"}}}), encoding="utf-8")
+            (outputs / "signal.json").write_text(json.dumps({"edge_token_position": {
+                "suggested_action": "enter_put", "recommended_actions": ["enter_put"], "position_state": "flat",
+                "contracts_held": 0,
+                "current_token": {"event_type": "FAILED BREAKOUT", "side": "PUTS", "status": "confirmed", "level_name": "ORH", "level_price": 502.0}}}), encoding="utf-8")
+            (outputs / "operator_brief.json").write_text(json.dumps(
+                {"symbol": "SPY", "headline": "x", "operator_action": "review_trade_plan",
+                 "focus": {"option_side_watch": "puts_or_put_spreads", "spot": 501.0, "atm_strike": 501.0, "gap_fill_level": "500"}}), encoding="utf-8")
+            (outputs / "morning_open_dashboard.json").write_text(json.dumps({"readiness": "review"}), encoding="utf-8")
+            with patch.multiple(beta, OUTDIR=outputs, MONITOR_JSON=outputs/"robinhood_fvg_monitor.json",
+                                CONTRACT_JSON=outputs/"agent_v1_decision.json", BRIEF_JSON=outputs/"operator_brief.json",
+                                DASHBOARD_JSON=outputs/"morning_open_dashboard.json", SIGNAL_JSON=outputs/"signal.json",
+                                WORKFLOW_STATE_JSON=outputs/"workflow_state.json", EXECUTION_PLAN_JSON=outputs/"execution_plan.json",
+                                APPROVAL_DECISION_JSON=outputs/"approval_decision.json",
+                                BETA_JSON=outputs/"beta_src.json", OUT_JSON=outputs/"beta.json", OUT_TXT=outputs/"beta.txt"):
+                payload = beta.build_payload()
+            self.assertTrue(payload["approval_expired"])
+            self.assertFalse(payload["beta_capabilities"]["create_order_draft"])
+
+    def test_expired_approval_blocks_decision_card(self) -> None:
+        from scripts.agents.operator_decision_card import build_card
+        now = datetime.now(UTC)
+        signal = {"ts": now.isoformat(), "spot": 101.0, "vwap": 100.0, "ema9": 100.5, "ema20": 99.5,
+                  "entry_setup_tag": "DOWNSIDE EXHAUSTION", "entry_setup_bias": "watch for reversal UP (calls)"}
+        expr = {"branch_expressions": [{"direction": "CALLS", "structure_family": "call_debit_spread", "structure_label": "x", "expression_objective": "y", "trigger": "t", "greek_dollar_plan": {"defined_risk": {}}}]}
+        approval = {"trade_allowed": True, "broker_order_allowed": False, "decision": "permit",
+                    "created_ts": (now - timedelta(days=2)).isoformat(), "blocking_reasons": []}
+        card = build_card(signal, expr, approval, now=now)
+        self.assertEqual(card["state"], "BLOCKED")
+        self.assertIn("approval_expired", card["authority"]["blockers"])
+
+    def test_correct_hash_but_expired_overlay_rejected(self) -> None:
+        from scripts.agents.governance_policy import policy_sha256
+        overlay = {"authority": "diagnostic_shadow_overlay", "enabled": True,
+                   "governance_policy_sha256": policy_sha256(),
+                   "generated_at": (datetime.now(UTC) - timedelta(hours=5)).isoformat(),
+                   "max_abs_weight_delta": 0.03,
+                   "adjustments": {"pressure_score": {"weight_delta": 0.03}}}
+        with patch.dict(os.environ, {spine.REALTIME_ADJUST_ENV: "1"}):
+            out, applied = spine._apply_realtime_adjustments({"pressure_score": 0.10}, overlay)
+        self.assertEqual(out["pressure_score"], 0.10)
+        self.assertEqual(applied, [])
+
+
 
 if __name__ == "__main__":
     unittest.main()

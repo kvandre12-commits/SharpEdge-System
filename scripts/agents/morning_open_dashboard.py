@@ -53,7 +53,8 @@ def _approval_expired(approval: dict[str, Any]) -> bool:
         return True
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    return (datetime.now(UTC) - parsed.astimezone(UTC)) > APPROVAL_TTL
+    _age = datetime.now(UTC) - parsed.astimezone(UTC)
+    return _age < __import__("datetime").timedelta(0) or _age > APPROVAL_TTL
 
 
 def resolve_dashboard_readiness(
