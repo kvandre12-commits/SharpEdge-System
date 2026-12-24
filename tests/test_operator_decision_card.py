@@ -58,10 +58,13 @@ def test_blocked_card_still_shows_conditional_calls_and_bounce_map():
 
 
 def test_approved_confirmed_calls_selects_quote_validated_debit_spread():
+    from scripts.agents.writer_authority import sign_authority_payload
+    _ap = {"object_name": "approval_decision", "schema_version": "agent_language.v1", "authority": "authoritative_permission_gate", "trade_allowed": True, "broker_order_allowed": False, "decision": "permit", "created_ts": NOW.isoformat(), "permissions": {"place_order": False}, "blocking_reasons": []}
+    _ap["authority_mac"] = sign_authority_payload(_ap)
     card = build_card(
         _signal(),
         _expression(),
-        {"object_name": "approval_decision", "schema_version": "agent_language.v1", "authority": "authoritative_permission_gate", "trade_allowed": True, "broker_order_allowed": False, "decision": "permit", "created_ts": NOW.isoformat(), "permissions": {"place_order": False}, "blocking_reasons": []},
+        _ap,
         now=NOW,
     )
 

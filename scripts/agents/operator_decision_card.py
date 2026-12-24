@@ -210,6 +210,10 @@ def build_card(
     blockers = list(approval.get("blocking_reasons") or [])
     if _schema_problems:
         blockers.append("approval_schema_invalid")
+    if approval.get("trade_allowed"):
+        from scripts.agents.writer_authority import verify_authority_payload
+        if not verify_authority_payload(approval, approval.get("authority_mac")):
+            blockers.append("approval_unsigned_permissive")
     # OBS-12: approval expiry evaluated against this card's injected clock.
     _created = approval.get("created_ts")
     _expired = True

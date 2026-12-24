@@ -518,6 +518,22 @@ class ObserverStandardsRemediationTests(unittest.TestCase):
             self.assertEqual(len(applied2), 1)
 
 
+    def test_card_rejects_unsigned_and_badmac_permissive(self) -> None:
+        from scripts.agents.operator_decision_card import build_card
+        now = datetime.now(UTC)
+        signal = {"ts": now.isoformat(), "symbol": "SPY", "spot": 101.0, "vwap": 100.0,
+                  "ema9": 100.5, "ema20": 99.5, "ema9_slope_5": 0.2,
+                  "entry_setup_tag": "X", "entry_setup_bias": "calls"}
+        ident = {"object_name": "approval_decision", "schema_version": "agent_language.v1",
+                 "authority": "authoritative_permission_gate", "trade_allowed": True,
+                 "broker_order_allowed": False, "created_ts": now.isoformat(),
+                 "permissions": {"place_order": False}, "blocking_reasons": []}
+        card1 = build_card(signal, {}, dict(ident), now=now)  # unsigned
+        self.assertEqual(card1["state"], "BLOCKED")
+        card2 = build_card(signal, {}, {**ident, "authority_mac": "0" * 64}, now=now)
+        self.assertEqual(card2["state"], "BLOCKED")
+
+
 
 if __name__ == "__main__":
     unittest.main()

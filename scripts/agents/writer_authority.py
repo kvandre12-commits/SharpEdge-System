@@ -98,7 +98,8 @@ def authority_key() -> bytes:
     key_file = Path(__file__).resolve().parents[2] / "outputs" / ".authority_key"
     if key_file.exists():
         return key_file.read_bytes().strip()
-    return b"sharpedge-cooperative-authority-v1"
+    # No silent public trust root (Track C FAIL): fail closed.
+    raise RuntimeError("authority key unavailable: set SHARPEDGE_AUTHORITY_KEY or provision outputs/.authority_key")
 
 
 def sign_authority_payload(payload: dict) -> str:
@@ -109,6 +110,10 @@ def sign_authority_payload(payload: dict) -> str:
 
 def verify_authority_payload(payload: dict, mac: object) -> bool:
     if not isinstance(mac, str) or not mac:
+        return False
+    try:
+        authority_key()
+    except RuntimeError:
         return False
     unsigned = {k: v for k, v in payload.items() if k not in ("authority_mac", "authority_mac_alg")}
     return hmac.compare_digest(sign_authority_payload(unsigned), mac)
