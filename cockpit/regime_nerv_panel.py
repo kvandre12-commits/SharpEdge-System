@@ -10,6 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from operator_shell import (
+    build_operator_status,
+    render_operator_shell,
+    write_operator_status,
+)
 from regime_nerv_tabs import render_tabs_html
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -144,32 +149,8 @@ def render_hey_guy_html(*, refresh_seconds: int = DEFAULT_REFRESH_SECONDS) -> st
 
 
 def render_split_html(*, refresh_seconds: int = DEFAULT_REFRESH_SECONDS) -> str:
-    safe_refresh = max(int(refresh_seconds), 1)
-    return f"""<!doctype html>
-<html>
-<head>
-  <meta charset=\"utf-8\">
-  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
-  <meta http-equiv=\"refresh\" content=\"{safe_refresh}\">
-  <title>SharpEdge Cockpit + Regime/NERV</title>
-  <style>
-    html, body {{ margin:0; height:100%; background:#05070b; color:#e8eefc; }}
-    .wrap {{ display:grid; grid-template-columns:minmax(0, 2fr) minmax(360px, 1fr); height:100vh; }}
-    iframe {{ border:0; width:100%; height:100%; background:#08111f; }}
-    .right {{ border-left:1px solid #20304d; }}
-    .tabs-link {{ position:fixed; right:10px; top:10px; z-index:10; background:#1f6feb; color:white; padding:7px 10px; border-radius:999px; font:12px system-ui; text-decoration:none; }}
-    @media (max-width: 900px) {{ .wrap {{ grid-template-columns:1fr; grid-template-rows:62vh 38vh; }} .right {{ border-left:0; border-top:1px solid #20304d; }} }}
-  </style>
-</head>
-<body>
-  <a class=\"tabs-link\" href=\"regime_nerv_tabs.html\">tabs</a>
-  <div class=\"wrap\">
-    <iframe src=\"cockpit.html\" title=\"SharpEdge cockpit\"></iframe>
-    <iframe class=\"right\" src=\"regime_nerv_panel.html\" title=\"Regime NERV panel\"></iframe>
-  </div>
-</body>
-</html>
-"""
+    status = build_operator_status(ROOT)
+    return render_operator_shell(status, poll_seconds=refresh_seconds)
 
 
 def write_surfaces(
@@ -185,6 +166,8 @@ def write_surfaces(
     panel.write_text(
         render_panel_html(sources, refresh_seconds=refresh_seconds), encoding="utf-8"
     )
+    status_path = cockpit_dir / "operator_status.json"
+    write_operator_status(ROOT, status_path)
     split.write_text(
         render_split_html(refresh_seconds=refresh_seconds), encoding="utf-8"
     )
@@ -195,6 +178,7 @@ def write_surfaces(
     return {
         "panel": str(panel),
         "split": str(split),
+        "status": str(status_path),
         "tabs": str(tabs),
         "hey_guy": str(hey_guy),
     }
