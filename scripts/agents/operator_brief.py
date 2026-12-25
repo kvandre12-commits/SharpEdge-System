@@ -718,9 +718,11 @@ def main() -> None:
     )
     journal_appended = append_journal_entry(journal_entry)
 
-    atomic_write_text(OUT_JSON, json.dumps(brief, indent=2, sort_keys=True))
-    atomic_write_text(OUT_TXT, render_text(brief))
-    atomic_write_text(OUT_WATCHLIST_JSON, json.dumps(watchlist, indent=2, sort_keys=True))
+    from scripts.agents.settlement import settle_artifact
+
+    settle_artifact(OUT_JSON, json.dumps(brief, indent=2, sort_keys=True))
+    settle_artifact(OUT_TXT, render_text(brief))
+    settle_artifact(OUT_WATCHLIST_JSON, json.dumps(watchlist, indent=2, sort_keys=True))
 
     print(json.dumps(brief, indent=2, sort_keys=True))
     print(f"operator_brief_action={brief['operator_action']}")

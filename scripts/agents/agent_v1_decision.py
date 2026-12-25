@@ -436,10 +436,10 @@ def main() -> None:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from scripts.agents.agent_language_views import atomic_write_text
+    from scripts.agents.settlement import settle_artifact
 
-    atomic_write_text(OUT_JSON, json.dumps(contract, indent=2, sort_keys=True))
-    atomic_write_text(OUT_TXT, render_text(contract))
+    settle_artifact(OUT_JSON, json.dumps(contract, indent=2, sort_keys=True))
+    settle_artifact(OUT_TXT, render_text(contract))
     print(json.dumps(contract, indent=2, sort_keys=True))
     print(f"agent_v1_decision={contract['decision']}")
 

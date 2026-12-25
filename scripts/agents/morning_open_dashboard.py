@@ -206,8 +206,10 @@ def render_text(dashboard: dict[str, Any]) -> str:
 def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
     dashboard = build_dashboard()
-    atomic_write_text(OUT_JSON, json.dumps(dashboard, indent=2, sort_keys=True))
-    atomic_write_text(OUT_TXT, render_text(dashboard))
+    from scripts.agents.settlement import settle_artifact
+
+    settle_artifact(OUT_JSON, json.dumps(dashboard, indent=2, sort_keys=True))
+    settle_artifact(OUT_TXT, render_text(dashboard))
     print(json.dumps(dashboard, indent=2, sort_keys=True))
     print(f"morning_open_readiness={dashboard['readiness']}")
 

@@ -231,10 +231,10 @@ def main() -> None:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from scripts.agents.agent_language_views import atomic_write_text
+    from scripts.agents.settlement import settle_artifact
 
-    atomic_write_text(OUT_TXT, render_evidence(evidence))
-    atomic_write_text(OUT_JSON, json.dumps(result, indent=2, sort_keys=True))
+    settle_artifact(OUT_TXT, render_evidence(evidence))
+    settle_artifact(OUT_JSON, json.dumps(result, indent=2, sort_keys=True))
     print(json.dumps(result, indent=2, sort_keys=True))
     print(f"controller_decision={result['decision']}")
 

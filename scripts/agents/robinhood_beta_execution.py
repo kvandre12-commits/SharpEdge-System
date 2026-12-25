@@ -394,8 +394,10 @@ def render_text(payload: dict[str, Any]) -> str:
 def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
     payload = build_payload()
-    atomic_write_text(OUT_JSON, json.dumps(payload, indent=2, sort_keys=True))
-    atomic_write_text(OUT_TXT, render_text(payload))
+    from scripts.agents.settlement import settle_artifact
+
+    settle_artifact(OUT_JSON, json.dumps(payload, indent=2, sort_keys=True))
+    settle_artifact(OUT_TXT, render_text(payload))
     print(json.dumps(payload, indent=2, sort_keys=True))
     print(f"robinhood_beta_stage={payload['beta_stage']}")
 
