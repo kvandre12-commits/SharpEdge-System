@@ -1,12 +1,22 @@
 from __future__ import annotations
 
+import hashlib
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cockpit"))
 
 import confluence_zones as cz
+
+# Overlay consumption is fail-closed on freshness (<=2h) + governance policy
+# hash pin (hardening added after these fixtures). Bind fixtures to the LIVE
+# policy file hash — single source of truth, no hardcoded copy to drift.
+_POLICY_SHA = hashlib.sha256(
+    (ROOT / "governance" / "observer_policy.v1.json").read_bytes()
+).hexdigest()
+_NOW_ISO = datetime.now(UTC).isoformat()
 
 
 def _signal(**over):
@@ -26,6 +36,8 @@ def _overlay(**over):
         "schema": "sharpedge.confluence_zone_adjustments.v1",
         "authority": "diagnostic_shadow_overlay",
         "enabled": True,
+        "generated_at": _NOW_ISO,
+        "governance_policy_sha256": _POLICY_SHA,
         "multiplier_bounds": [0.7, 1.3],
         "adjustments": {"wall": {"multiplier": 1.3}, "pin": {"multiplier": 1.3}},
     }

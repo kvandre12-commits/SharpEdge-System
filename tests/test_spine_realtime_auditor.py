@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +143,12 @@ def test_bucket_spine_consumes_realtime_overlay_only_when_enabled(
             {
                 "authority": "diagnostic_shadow_overlay",
                 "enabled": True,
+                # Fail-closed gates (freshness <=2h + policy-hash pin) postdate
+                # this fixture; bind to live values, no hardcoded copy.
+                "generated_at": datetime.now(UTC).isoformat(),
+                "governance_policy_sha256": hashlib.sha256(
+                    (ROOT / "governance" / "observer_policy.v1.json").read_bytes()
+                ).hexdigest(),
                 "max_abs_weight_delta": 0.03,
                 "adjustments": {
                     "pressure_score": {
