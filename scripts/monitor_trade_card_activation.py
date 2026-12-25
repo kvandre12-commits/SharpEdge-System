@@ -279,6 +279,94 @@ def _invalidation_tap(card: dict[str, Any], state: dict[str, Any]) -> dict[str, 
     return None
 
 
+def _completion_tap(
+    card: dict[str, Any], state: dict[str, Any], bars: list[dict[str, Any]] | None = None
+) -> dict[str, Any] | None:
+    """Build the one-time target-completion card from STORED activation tests.
+
+    Regression fix (2026-12-14 spec, tests/test_completion_latch.py): the
+    evaluator re-derives confirmation fresh each cycle, so by the time spot
+    reached a stored target the window had expired and no completion card
+    ever printed. This latch reads only the stored activation: fires when
+    the matching *_activated was notified, *_completed_no_chase not yet
+    notified, and spot (or a post-activation completed bar's extreme) has
+    reached/crossed the stored target. Garbage in -> None out. It reports
+    the activation's own pre-committed levels; it introduces no new
+    strategy logic and never recomputes targets.
+    """
+    if not isinstance(card, dict) or not isinstance(state, dict):
+        return None
+    notified = set(state.get("notified_states") or [])
+    spot = card.get("spot")
+    if isinstance(spot, bool) or not isinstance(spot, (int, float)):
+        return None
+    for direction in ("bull", "bear"):
+        done_state = f"{direction}_completed_no_chase"
+        if done_state in notified or f"{direction}_activated" not in notified:
+            continue
+        activation = _stored_activation(state, direction)
+        if activation is None:
+            continue
+        raw_targets = activation.get("targets")
+        if not isinstance(raw_targets, list) or not raw_targets:
+            continue
+        if any(isinstance(t, bool) or not isinstance(t, (int, float)) for t in raw_targets):
+            return None  # garbage targets: fail silent, never guess
+        targets = [float(t) for t in raw_targets]
+        activated_at = activation.get("checked_at")
+        if not isinstance(activated_at, str):
+            return None
+        try:
+            _activated_dt = dt.datetime.fromisoformat(activated_at.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        primary = targets[0]
+        spot_hit = float(spot) >= primary if direction == "bull" else float(spot) <= primary
+        extreme = None
+        wick_hit = False
+        if isinstance(bars, list):
+            for b in bars:
+                if not isinstance(b, dict):
+                    continue
+                btime = b.get("time")
+                if not isinstance(btime, dt.datetime):
+                    continue
+                try:
+                    after = btime.astimezone(_activated_dt.tzinfo) > _activated_dt if _activated_dt.tzinfo else btime.replace(tzinfo=None) > _activated_dt
+                except Exception:
+                    continue
+                if not after:
+                    continue
+                lo, hi = b.get("low"), b.get("high")
+                if direction == "bear":
+                    if isinstance(lo, (int, float)) and not isinstance(lo, bool):
+                        extreme = float(lo) if extreme is None else min(extreme, float(lo))
+                        wick_hit = wick_hit or float(lo) <= primary
+                else:
+                    if isinstance(hi, (int, float)) and not isinstance(hi, bool):
+                        extreme = float(hi) if extreme is None else max(extreme, float(hi))
+                        wick_hit = wick_hit or float(hi) >= primary
+        if not (spot_hit or wick_hit):
+            continue
+        tap = dict(card)
+        tap.update(
+            {
+                "state": done_state,
+                "reason": "stored activation target reached; completion latch (no new strategy logic)",
+                "invalidation": activation.get("invalidation"),
+                "targets": targets,
+                "activation_checked_at": activated_at,
+                "post_activation_extreme": extreme,
+                "evidence": [
+                    f"activation notified; stored target {primary:.2f} reached",
+                    "pre-committed levels reported; evaluator thresholds untouched",
+                ],
+            }
+        )
+        return tap
+    return None
+
+
 def notification_text(card: dict[str, Any]) -> tuple[str, str]:
     state = card["state"]
     spot = card.get("spot")
@@ -293,9 +381,11 @@ def notification_text(card: dict[str, Any]) -> tuple[str, str]:
         targets = " → ".join(f"{value:.2f}" for value in card["targets"])
         return "SharpEdge BEAR card activated", f"SPY {spot:.2f} | fail < {card['invalidation']:.2f} | targets {targets} | operator decision required"
     if state == "bear_completed_no_chase":
-        return "SharpEdge downside target completed", f"SPY {spot:.2f} | first bear target already passed; no-chase card"
+        _bt = " → ".join(f"{v:.2f}" for v in (card.get("targets") or []))
+        return "SharpEdge downside TARGET HIT \u2014 still live", f"SPY {spot:.2f} | target {_bt} reached; no chase \u2014 not declared done, still live until invalidation or operator call"
     if state == "bull_completed_no_chase":
-        return "SharpEdge upside target completed", f"SPY {spot:.2f} | confirmation arrived after target; no-chase card"
+        _bt = " → ".join(f"{v:.2f}" for v in (card.get("targets") or []))
+        return "SharpEdge upside TARGET HIT \u2014 still live", f"SPY {spot:.2f} | target {_bt} reached; no chase \u2014 not declared done, still live until invalidation or operator call"
     if state == "bear_completed_no_chase_unplanned":
         return "SharpEdge downside move \u2014 no plan was published", f"SPY {spot:.2f} | price reached the first downside objective, but SharpEdge never issued an activation. Retrospective note, NOT a completed trade. Human decides."
     if state == "bull_completed_no_chase_unplanned":
@@ -430,8 +520,14 @@ def run(args: argparse.Namespace) -> None:
                 "bear_invalidated",
             }
             # R2: thesis-death tap against the STORED activation level.
-            # Notification-only: the evaluator card/state above is unchanged.
+            # RLATCH: completion tap against STORED activation targets
+            # (2026-12-14 regression: fresh-confirmation expiry swallowed
+            # "done" prints). Notification-only: evaluator card unchanged;
+            # invalidation tap takes precedence (death > completion).
             tap = _invalidation_tap(card, state)
+            if tap is None:
+                _spy_bars = (sources.get("SPY") or {}).get("rows") or []
+                tap = _completion_tap(card, state, _spy_bars if isinstance(_spy_bars, list) else None)
             alert_card = tap if tap is not None else card
             if alert_card["state"] in alert_states and alert_card["state"] not in notified:
                 delivery = deliver(alert_card, args)
