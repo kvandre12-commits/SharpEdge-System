@@ -10,6 +10,8 @@ the 09:30 ET open). Older days fade; the latest day is bold.
 
 from __future__ import annotations
 
+import os
+
 import datetime as dt
 from collections import defaultdict
 
@@ -156,7 +158,7 @@ def main():
     gmt, ts, closes, source = fetch()
     days = group_by_day(gmt, ts, closes)
     svg = build_svg(days)
-    out = "/data/data/com.termux/files/home/spy_overlay/spy_overlay.svg"
+    out = os.environ.get("SPY_OVERLAY_DIR", "/data/data/com.termux/files/home/spy_overlay") + "/spy_overlay.svg"  # legacy default; SPY_OVERLAY_DIR portable override
     with open(out, "w") as f:
         f.write(svg)
     print(f"trading days plotted: {len(days)}")

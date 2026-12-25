@@ -76,6 +76,8 @@ from weekly_context_chart import build_weekly_context_svg
 
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 
+from sharpedge_paths import outputs_dir  # portable outputs root (SHARPEDGE_HOME override)
+
 
 # ----------------------------- data fetch -----------------------------
 def _source_date(source, key="last_bar_utc"):
@@ -644,7 +646,7 @@ def write_signal(
             "zones": [],
             "summary": {"reason": f"confluence zones unavailable: {exc}"},
         }
-    out = os.path.expanduser("~/SharpEdge-System/outputs")
+    out = str(outputs_dir())
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "signal.json"), "w") as f:
         json.dump(sig, f, indent=2)
@@ -855,7 +857,7 @@ def main():
     session_date_source = (
         "price_source" if price_source.get("session_date") else "signal_ts"
     )
-    out_dir = os.path.expanduser("~/SharpEdge-System/outputs")
+    out_dir = str(outputs_dir())
     receipt_path = os.path.join(out_dir, "permission_receipts_spy.jsonl")
     prior_receipts = load_recent_receipts(Path(receipt_path))
     marker_receipts = load_recent_receipts(Path(receipt_path), limit=1500)
@@ -1022,7 +1024,7 @@ def main():
     stamp = dt.datetime.now().strftime("%H:%M:%S")
     try:
         with open(
-            os.path.expanduser("~/SharpEdge-System/outputs/confluence_zone_audit/latest.json"),
+            str(outputs_dir() / "confluence_zone_audit" / "latest.json"),
             encoding="utf-8",
         ) as _af:
             confluence_audit = json.load(_af)

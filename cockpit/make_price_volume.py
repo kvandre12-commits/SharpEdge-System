@@ -9,6 +9,8 @@ Lightweight + DRY: stdlib + requests only, hand-rendered SVG (no matplotlib).
 
 from __future__ import annotations
 
+import os
+
 import datetime as dt
 
 from market_data_sources import fetch_yahoo_chart_result_with_source
@@ -178,7 +180,7 @@ def main():
     gmt, ts, closes, vols, source = fetch()
     rows = collect(gmt, ts, closes, vols)
     svg = build_svg(rows)
-    out = "/data/data/com.termux/files/home/spy_overlay/spy_price_volume.svg"
+    out = os.environ.get("SPY_OVERLAY_DIR", "/data/data/com.termux/files/home/spy_overlay") + "/spy_price_volume.svg"  # legacy default; SPY_OVERLAY_DIR portable override
     with open(out, "w") as f:
         f.write(svg)
     spans = day_spans(rows)

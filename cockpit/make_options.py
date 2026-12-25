@@ -12,6 +12,8 @@ Lightweight + DRY: stdlib + requests, hand-rendered SVG.
 
 from __future__ import annotations
 
+import os
+
 import datetime as dt
 import re
 import sys
@@ -228,7 +230,7 @@ def main():
     print("nearest few:", ", ".join(e.isoformat() for e in sorted(book)[:8]))
     print(f"rendering expiration: {exp.isoformat()}")
     svg = build_svg(book, exp, spot)
-    out = "/data/data/com.termux/files/home/spy_overlay/spy_options.svg"
+    out = os.environ.get("SPY_OVERLAY_DIR", "/data/data/com.termux/files/home/spy_overlay") + "/spy_options.svg"  # legacy default; SPY_OVERLAY_DIR portable override
     with open(out, "w") as f:
         f.write(svg)
     print(f"wrote {out}")

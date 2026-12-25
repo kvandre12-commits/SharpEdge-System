@@ -86,7 +86,10 @@ def test_detect_volatility_coil_flags_post_selloff_compression():
 def test_write_signal_persists_setup_cards_and_volatility_structure(
     tmp_path, monkeypatch
 ):
+    # Portable paths (2026-12-25): outputs root resolves via SHARPEDGE_HOME
+    # (derived-from-file otherwise) — HOME-faking no longer redirects it.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SHARPEDGE_HOME", str(tmp_path / "SharpEdge-System"))
     coil_state = {
         "volatility_state": "squeeze",
         "structure_state": "channel_breakout_setup",

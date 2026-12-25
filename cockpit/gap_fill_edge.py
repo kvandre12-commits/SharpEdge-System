@@ -22,11 +22,11 @@ import statistics
 from collections import Counter
 from typing import Any, Optional
 
+from sharpedge_paths import db_path
+
 
 def _default_db_path() -> str:
-    return os.getenv("SPY_DB_PATH") or os.path.expanduser(
-        "~/SharpEdge-System/data/spy_truth.db"
-    )
+    return os.getenv("SPY_DB_PATH") or str(db_path())
 
 
 def _existing_cols(con: sqlite3.Connection, table: str) -> set[str]:

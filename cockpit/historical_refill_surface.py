@@ -14,10 +14,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from sharpedge_paths import outputs_dir as _outputs_dir
+
+
+def _default_surface_path() -> str:
+    return str(_outputs_dir() / "historical_refill_surface.json")
+
+
+def _default_stack_surface_path() -> str:
+    return str(_outputs_dir() / "historical_refill_stack_surface.json")
+
+
+# Back-compat constants (legacy literal); runtime defaults resolve via helpers.
 DEFAULT_SURFACE_PATH = "~/SharpEdge-System/outputs/historical_refill_surface.json"
-DEFAULT_STACK_SURFACE_PATH = (
-    "~/SharpEdge-System/outputs/historical_refill_stack_surface.json"
-)
+DEFAULT_STACK_SURFACE_PATH = "~/SharpEdge-System/outputs/historical_refill_stack_surface.json"
 MODES = ("gap_down_open", "intraday_dip")
 EMA_PERIOD = 200
 NEAR_EMA_PCT = 0.5
@@ -55,13 +65,13 @@ def _load_json_artifact(
 
 
 def _load_surface(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
-    return _load_json_artifact(path, DEFAULT_SURFACE_PATH, "historical refill surface")
+    return _load_json_artifact(path, _default_surface_path(), "historical refill surface")
 
 
 def _load_stack_surface(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     return _load_json_artifact(
         path,
-        DEFAULT_STACK_SURFACE_PATH,
+        _default_stack_surface_path(),
         "historical refill stack surface",
     )
 
@@ -462,7 +472,7 @@ def build_historical_refill_context(
             "available": False,
             "reason": surface.get("reason") or "historical refill surface unavailable",
             "authority": "diagnostic_only",
-            "source": surface.get("source") or DEFAULT_SURFACE_PATH,
+            "source": surface.get("source") or _default_surface_path(),
         }
 
     events = _active_events(daily_bars, surface)

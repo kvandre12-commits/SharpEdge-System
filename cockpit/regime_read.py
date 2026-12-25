@@ -21,12 +21,14 @@ import os
 import sqlite3
 from typing import Any, Optional
 
+from sharpedge_paths import db_path
+
 
 def _default_db_path() -> str:
     env = os.getenv("SPY_DB_PATH")
     if env:
         return env
-    return os.path.expanduser("~/SharpEdge-System/data/spy_truth.db")
+    return str(db_path())
 
 
 def _humanize_label(regime_label: str | None) -> str:

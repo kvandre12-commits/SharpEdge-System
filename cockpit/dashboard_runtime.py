@@ -17,7 +17,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUTS = ROOT / "outputs"
-_BRIDGE_SRC = Path(os.path.expanduser("~/SharpEdge-Robinhood-Bridge/src"))
+from sharpedge_paths import bridge_src as _bridge_src
+
+_BRIDGE_SRC = _bridge_src()
 if _BRIDGE_SRC.exists() and str(_BRIDGE_SRC) not in sys.path:
     sys.path.insert(0, str(_BRIDGE_SRC))
 
