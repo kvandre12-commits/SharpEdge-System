@@ -1,0 +1,51 @@
+{
+  "files": {
+    "cockpit/almanac_outlook.py": {
+      "bytes": 4854,
+      "role": "frozen_source_module",
+      "sha256": "4fa85852e09cc16ab9fb90e5cd99c48fc9a1bc12fa8d86ca408d94f97b99d6da"
+    },
+    "cockpit/seasonal_intelligence/almanac_2027_h1_v1_frozen.json": {
+      "bytes": 9877,
+      "role": "frozen_copy_data",
+      "sha256": "3934bb9a9af4dbfd15d3d82af5894350a70050e45b07c8ec0a7ea7c5ddc5f916"
+    },
+    "cockpit/seasonal_intelligence/almanac_outlook_v1_frozen.py": {
+      "bytes": 4854,
+      "role": "frozen_copy_module",
+      "sha256": "4fa85852e09cc16ab9fb90e5cd99c48fc9a1bc12fa8d86ca408d94f97b99d6da"
+    },
+    "data/almanac_2027_outlook_h1.json": {
+      "bytes": 9877,
+      "role": "frozen_source_data",
+      "sha256": "3934bb9a9af4dbfd15d3d82af5894350a70050e45b07c8ec0a7ea7c5ddc5f916"
+    },
+    "docs/almanac_2027_h1_outlook.md": {
+      "bytes": 3503,
+      "role": "frozen_source_docs",
+      "sha256": "71770c8add12c46753b7d50f0f19a9fab08af36575190314a7fc0131fcdc0668"
+    },
+    "tests/test_almanac_outlook.py": {
+      "bytes": 2829,
+      "role": "frozen_source_tests",
+      "sha256": "6da2d7e40f9e2d1c8741965b905f5842742945309ae71f230bc7f2f9efe93b8e"
+    }
+  },
+  "frozen_at": "2026-12-25",
+  "known_discrepancies": [
+    "2027-01 R2000 up+down=58 exceeds 48-year Russell sample (1979-May2026); printed/read 37/21 preserved verbatim, flagged uncertain.",
+    "2027-05/06/08 up+down = sample-1 for each index (partial May 2026 in source tables).",
+    "Daily D/S/N probabilities partial only; full grids pp.123-130 not photographed/transcribed.",
+    "June 2027 monthly expiration Thu 2027-06-17 because Fri 2027-06-18 is Juneteenth-observed holiday (pending official exchange verification in v1.0)."
+  ],
+  "policy": {
+    "preserve_missing_data_flags": true,
+    "preserve_source_discrepancies": true,
+    "sealed_execution_baseline": "do_not_modify",
+    "seasonality_authority": "read_only_intelligence; Gate-6 tighten-only preserved; never authorize execution, increase size, or bypass operator confirmation",
+    "unknown_daily_probabilities": "null/None, never interpolated"
+  },
+  "repo_head_at_freeze": "fa9ab7a (working tree dirty; only listed almanac artifacts frozen)",
+  "schema": "sharpedge.seasonal_intelligence.freeze_manifest.v1",
+  "version": "1.0.0"
+}

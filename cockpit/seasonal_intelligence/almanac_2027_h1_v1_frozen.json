@@ -1,0 +1,157 @@
+{
+  "schema": "sharpedge.almanac_outlook.v1",
+  "source": {
+    "title": "Stock Trader's Almanac 2027 (60th Anniversary Edition)",
+    "photographed": "2026-12-25 via /sdcard/DCIM/Camera 20261225_0927xx-0930xx (37 frames)",
+    "note": "Paraphrased/summarized transcription for internal research use. Monthly Vital Statistics transcribed from photos; cells marked uncertain:true need visual re-check. NOT investment advice; seasonal stats are historical frequencies, not forecasts."
+  },
+  "coverage": {
+    "window": "2027-01-01..2027-06-30 (H1 outlook)",
+    "monthly_vital_statistics": ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"],
+    "also_photographed": ["2027-07", "2027-08"],
+    "daily_probability_days_transcribed": "partial only (see daily_probabilities) — full daily grids pp.123-130 were NOT photographed",
+    "complete": false
+  },
+  "indices": ["DJIA", "SP500", "NASDAQ", "R1000", "R2000"],
+  "outlook_2027": {
+    "page": "10-11",
+    "author": "Jeffrey A. Hirsch, May 26, 2026",
+    "base_case_full_year_pct": [12, 16],
+    "pre_election_year_avg_pct_since_1949": 17.2,
+    "pre_election_years_up": "17 of last 19",
+    "hypothetical_50pct_advance": {
+      "from": "2026-03-30 low 6343.72 (S&P 500)",
+      "to_approx": 9515,
+      "note": "Illustrative: midterm-low to pre-election-high average gain of nearly 50% (p.30). Not a price target."
+    },
+    "pattern": "Classic pre-election-year: Q1 volatility/pullback/consolidation risk, then strengthening into year-end highs; NASDAQ Worst Four Months July-October still a headwind window.",
+    "chart": "S&P 500 Seasonal Patterns 1949-2025: All Pre-Election Years (strongest), STA Aggregate Cycle, All Years, 7th Year of Presidency (shakier, 1987-crash influenced)."
+  },
+  "monthly": {
+    "2027-01": {
+      "rank":        {"DJIA": 5,  "SP500": 5,  "NASDAQ": 1,  "R1000": 5,  "R2000": 3},
+      "up":          {"DJIA": 49, "SP500": 47, "NASDAQ": 38, "R1000": 30, "R2000": 37},
+      "down":        {"DJIA": 28, "SP500": 30, "NASDAQ": 18, "R1000": 18, "R2000": 21},
+      "avg_pct":     {"DJIA": 1.0, "SP500": 1.1, "NASDAQ": 2.6, "R1000": 1.1, "R2000": 1.5},
+      "pre_election_avg_pct": {"DJIA": 3.8, "SP500": 4.2, "NASDAQ": 7.1, "R1000": 3.7, "R2000": 4.4},
+      "bullets_paraphrased": [
+        "January Barometer .737 batting average; 17 of last 19 pre-election years followed January direction.",
+        "Every down January on S&P since 1950 preceded bear/flat market or 10% correction.",
+        "First-five-days gains preceded full-year gains 83.7% of the time.",
+        "Nov-Dec-Jan is best three-month span (+4.3% S&P)."
+      ],
+      "photo": "20261225_092818.jpg p.14",
+      "uncertain": ["R2000 up reads 37 in photo but 37+21=58 exceeds 48yr Russell sample (1979-May2026); likely 27 misprinted/misread — do not trust R2000 Jan up count"]
+    },
+    "2027-02": {
+      "rank":        {"DJIA": 8,  "SP500": 11, "NASDAQ": 10, "R1000": 11, "R2000": 6},
+      "up":          {"DJIA": 45, "SP500": 41, "NASDAQ": 29, "R1000": 27, "R2000": 28},
+      "down":        {"DJIA": 32, "SP500": 36, "NASDAQ": 27, "R1000": 21, "R2000": 20},
+      "avg_pct":     {"DJIA": 0.1, "SP500": -0.03, "NASDAQ": 0.4, "R1000": 0.2, "R2000": 1.0},
+      "pre_election_avg_pct": {"DJIA": 1.1, "SP500": 1.0, "NASDAQ": 2.5, "R1000": 1.3, "R2000": 2.4},
+      "bullets_paraphrased": [
+        "February is the weak link in Best Six Months.",
+        "Recent: S&P up 8 down 7, avg +0.6% last 15 years.",
+        "Pre-election Feb: NASDAQ #6 (+2.5%, up 10 down 4); Dow #7 / S&P #7 (up 12 down 7)."
+      ],
+      "photo": "20261225_092840.jpg p.24"
+    },
+    "2027-03": {
+      "rank":        {"DJIA": 6,  "SP500": 6,  "NASDAQ": 9,  "R1000": 8,  "R2000": 8},
+      "up":          {"DJIA": 49, "SP500": 49, "NASDAQ": 35, "R1000": 31, "R2000": 32},
+      "down":        {"DJIA": 28, "SP500": 28, "NASDAQ": 21, "R1000": 17, "R2000": 16},
+      "avg_pct":     {"DJIA": 0.8, "SP500": 1.0, "NASDAQ": 0.6, "R1000": 0.7, "R2000": 0.4},
+      "pre_election_avg_pct": {"DJIA": 1.8, "SP500": 1.9, "NASDAQ": 3.3, "R1000": 2.1, "R2000": 1.9},
+      "bullets_paraphrased": [
+        "Mid-month strength, late-month choppiness; recent S&P 13 up 8 down (+0.9%, fifth best).",
+        "Turbulent in recent years (2020 Dow -13.7%, worst March since 1938).",
+        "Pre-election March: NASDAQ #3 (+3.3%, up 12 down 2)."
+      ],
+      "photo": "20261225_092901.jpg p.32"
+    },
+    "2027-04": {
+      "rank":        {"DJIA": 2,  "SP500": 2,  "NASDAQ": 3,  "R1000": 2,  "R2000": 4},
+      "up":          {"DJIA": 52, "SP500": 54, "NASDAQ": 37, "R1000": 33, "R2000": 29},
+      "down":        {"DJIA": 25, "SP500": 23, "NASDAQ": 19, "R1000": 15, "R2000": 19},
+      "avg_pct":     {"DJIA": 1.8, "SP500": 1.6, "NASDAQ": 1.6, "R1000": 1.7, "R2000": 1.4},
+      "pre_election_avg_pct": {"DJIA": 3.9, "SP500": 3.4, "NASDAQ": 3.3, "R1000": 2.7, "R2000": 2.5},
+      "bullets_paraphrased": [
+        "April is #2 Dow month since 1950 (avg 1.8%); 'Best Six Months' end with April.",
+        "Strength after tax deadline in recent years; stocks anticipate strong Q1 earnings.",
+        "Pre-election Aprils since 1950: Dow 3.9%, S&P 3.4%, NASDAQ 3.3%."
+      ],
+      "photo": "20261225_092916.jpg p.40"
+    },
+    "2027-05": {
+      "rank":        {"DJIA": 9,  "SP500": 8,  "NASDAQ": 5,  "R1000": 6,  "R2000": 5},
+      "up":          {"DJIA": 42, "SP500": 47, "NASDAQ": 34, "R1000": 33, "R2000": 30},
+      "down":        {"DJIA": 34, "SP500": 29, "NASDAQ": 21, "R1000": 14, "R2000": 17},
+      "avg_pct":     {"DJIA": 0.03, "SP500": 0.4, "NASDAQ": 1.3, "R1000": 1.1, "R2000": 1.3},
+      "pre_election_avg_pct": {"DJIA": -0.5, "SP500": -0.1, "NASDAQ": 1.5, "R1000": 0.5, "R2000": 1.5},
+      "bullets_paraphrased": [
+        "May/June disaster area 1965-1984 (S&P down 15 of 20); much better 1985-1997, mixed since.",
+        "Worst six months begin in May; Nov-Apr $10k -> $1,375,007 vs May-Oct +$6,676 over 76 years.",
+        "Pre-election May ranks: #11 Dow, #11 S&P, #8 NASDAQ."
+      ],
+      "photo": "20261225_092929.jpg p.48"
+    },
+    "2027-06": {
+      "rank":        {"DJIA": 11, "SP500": 9,  "NASDAQ": 6,  "R1000": 9,  "R2000": 7},
+      "up":          {"DJIA": 37, "SP500": 43, "NASDAQ": 32, "R1000": 30, "R2000": 30},
+      "down":        {"DJIA": 39, "SP500": 33, "NASDAQ": 23, "R1000": 17, "R2000": 17},
+      "avg_pct":     {"DJIA": -0.1, "SP500": 0.2, "NASDAQ": 1.1, "R1000": 0.5, "R2000": 0.9},
+      "pre_election_avg_pct": {"DJIA": 1.3, "SP500": 1.7, "NASDAQ": 2.7, "R1000": 2.0, "R2000": 2.4},
+      "bullets_paraphrased": [
+        "Summer rally is weakest of four seasons; week after June Triple Witch Dow down 29 of 36.",
+        "Recent June: S&P up 13 down 8 (+0.2%), ranks eighth; summer doldrums can begin late June.",
+        "Pre-election Junes all rank #5 (S&P/Dow/NASDAQ); June ends NASDAQ Best Eight Months."
+      ],
+      "photo": "20261225_092950.jpg p.58"
+    },
+    "2027-07": {
+      "rank":        {"DJIA": 3,  "SP500": 3,  "NASDAQ": 2,  "R1000": 3,  "R2000": 2},
+      "up":          {"DJIA": 48, "SP500": 50, "NASDAQ": 42, "R1000": 31, "R2000": 36},
+      "down":        {"DJIA": 29, "SP500": 27, "NASDAQ": 14, "R1000": 17, "R2000": 11},
+      "avg_pct":     {"DJIA": 1.1, "SP500": 1.1, "NASDAQ": 1.8, "R1000": 1.3, "R2000": 2.5},
+      "pre_election_avg_pct": {"DJIA": 2.3, "SP500": 2.1, "NASDAQ": 2.2, "R1000": 1.5, "R2000": 2.3},
+      "photo": "20261225_093004.jpg p.66",
+      "note": "Outside H1 window; included because photographed."
+    },
+    "2027-08": {
+      "rank":        {"DJIA": 10, "SP500": 10, "NASDAQ": 11, "R1000": 10, "R2000": 10},
+      "up":          {"DJIA": 43, "SP500": 42, "NASDAQ": 31, "R1000": 29, "R2000": 26},
+      "down":        {"DJIA": 33, "SP500": 34, "NASDAQ": 24, "R1000": 18, "R2000": 21},
+      "avg_pct":     {"DJIA": -0.1, "SP500": 0.04, "NASDAQ": 0.3, "R1000": 0.4, "R2000": 0.3},
+      "pre_election_avg_pct": {"DJIA": 0.6, "SP500": 0.3, "NASDAQ": 0.3, "R1000": -0.1, "R2000": -0.9},
+      "photo": "20261225_093024.jpg p.74",
+      "note": "Outside H1 window; included because photographed."
+    }
+  },
+  "monthly_expiration_2027_h1": {
+    "2027-01": "2027-01-15", "2027-02": "2027-02-19", "2027-03": "2027-03-19",
+    "2027-04": "2027-04-16", "2027-05": "2027-05-21", "2027-06": "2027-06-17",
+    "source": "2027 Strategy Calendar pp.12-13 (circled dates); monthly = 3rd Friday"
+  },
+  "holidays_h1_2027": {
+    "2027-01-01": "New Year's Day (closed)", "2027-01-18": "MLK Jr. Day (closed)",
+    "2027-02-15": "Presidents' Day (closed)", "2027-03-26": "Good Friday",
+    "2027-05-31": "Memorial Day (closed)", "2027-06-18": "Juneteenth observed (closed)",
+    "2027-07-04": "Independence Day (Sunday; observed per calendar)"
+  },
+  "daily_probabilities": {
+    "definition": "Planner-side D/S/N = % of last 21 years (2005-2025) that index rose that trading day. BULL icon >=60% up, BEAR <=40% up (per pp.8-9).",
+    "examples_transcribed": [
+      {"date": "2026-12-28", "D": 71.4, "S": 61.9, "N": 57.1},
+      {"date": "2026-12-31", "D": 33.3, "S": 28.6, "N": 28.6, "icon": "BEAR"},
+      {"date": "2027-01-01", "note": "New Year's Day, market closed"},
+      {"date": "2027-02-01", "D": 81.0, "S": 76.2, "N": 81.0, "icon": "BULL"},
+      {"date": "2027-04-29", "D": 42.9, "S": 42.9, "N": 42.9},
+      {"date": "2027-04-30", "D": 61.9, "S": 57.1, "N": 66.7},
+      {"date": "2027-05-26", "D": 57.1, "S": 66.7, "N": 66.7},
+      {"date": "2027-05-27", "D": 52.4, "S": 47.6, "N": 38.1, "icon": "BEAR(N)"},
+      {"date": "2027-05-29", "D": 76.2, "S": 76.2, "N": 85.7, "icon": "BULL"},
+      {"date": "2027-05-30", "D": 33.3, "S": 38.1, "N": 28.6, "icon": "BEAR"}
+    ],
+    "gap": "Only planner weeks photographed were transcribed; complete daily grids (pp.123-130) NOT in photos. Do not treat as complete daily series."
+  }
+}

@@ -21,6 +21,7 @@ from decision_receipts import (
     load_recent_receipts,
 )
 from event_calendar import build_event_radar_live
+from seasonal_intelligence.seasonal_h1 import build_seasonal_calendar_packet
 from fair_value_gap import build_fair_value_gap_map
 from gamma import gamma_card, gamma_profile
 from gap_fill_edge import build_gap_fill_edge_live, gap_from_daily_bars
@@ -471,6 +472,7 @@ def write_signal(
     dealer_positioning=None,
     macro_overlay=None,
     event_radar=None,
+    seasonal_intelligence=None,
     post_apple_rotation=None,
     regime_read=None,
     gap_fill_edge=None,
@@ -624,6 +626,7 @@ def write_signal(
         "dealer_positioning": dealer_positioning or {},
         "macro_overlay": macro_overlay or {},
         "event_radar": event_radar or {},
+        "seasonal_intelligence": seasonal_intelligence or {},
         "post_apple_rotation": post_apple_rotation or {},
         "regime_read": regime_read or {},
         "gap_fill_edge": gap_fill_edge or {},
@@ -730,6 +733,25 @@ def main():
             "available": False,
             "reason": f"event radar unavailable: {exc}",
             "source": "canonical:event_calendar",
+        }
+    try:
+        from vwap_posture import build_vwap_posture as _sv_vwap
+
+        _sv_live = {
+            "vs_vwap_pct": _sv_vwap(pa)["vs_vwap_pct"],
+            "macro_state": (macro_overlay or {}).get("macro_state"),
+            "term_regime": (macro_overlay or {}).get("term_regime"),
+            "vix_term": (macro_overlay or {}).get("vix_term"),
+            "vol_state": (regime_read or {}).get("vol_state"),
+            "regime_label": (regime_read or {}).get("regime_label"),
+        }
+        seasonal_intelligence = build_seasonal_calendar_packet(live=_sv_live)
+    except Exception as exc:  # never let seasonal context break the cockpit
+        seasonal_intelligence = {
+            "schema": "sharpedge.seasonal_intelligence.h1.v1",
+            "available": False,
+            "reason": f"seasonal intelligence unavailable: {exc}",
+            "authority": {"mode": "read_only_intelligence", "execution_decision": None},
         }
     try:
         post_apple_rotation = build_post_apple_rotation_live()
@@ -952,6 +974,7 @@ def main():
         historical_refill_context,
         setup_markers,
         candle_coach,
+        seasonal_intelligence=seasonal_intelligence,
     )
     write_ace_snapshot(rows, pa, levels, op, gp, out_dir)
     chart_markup = chart_svg(
@@ -1032,6 +1055,7 @@ def main():
                 dealer_positioning=dealer_positioning,
                 macro_overlay=macro_overlay,
                 event_radar=event_radar,
+                seasonal_intelligence=seasonal_intelligence,
                 post_apple_rotation=post_apple_rotation,
                 regime_read=regime_read,
                 gap_fill_edge=gap_fill_edge,

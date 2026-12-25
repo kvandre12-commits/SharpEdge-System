@@ -1,0 +1,61 @@
+{
+  "schema": "sharpedge.seasonal_intelligence.evidence.v1",
+  "version": "1.0.0",
+  "generated": "2026-12-27",
+  "freeze_manifest_sha256": "061eb837f0fdfb82894e00b548bec1ea6dfad73735c495c9f31b8a3bf0a57608",
+  "artifacts": {
+    "cockpit/seasonal_intelligence/seasonal_h1.py": "5eeb3bef811e591d638dc95fba16e93fb9c51df4d401d262dbd7d84d2d187a1e",
+    "cockpit/seasonal_intelligence/historical_backtest.py": "46447824837a637a92739cf3b2e3bbbd695812dc98899e4388d4461cc7728d01",
+    "cockpit/seasonal_intelligence/almanac_2027_h1_v1_frozen.json": "3934bb9a9af4dbfd15d3d82af5894350a70050e45b07c8ec0a7ea7c5ddc5f916",
+    "evidence/seasonal_backtest_spy_h1_v1.json": "b626d1e0e9573d3accf4a250a0c7c1cd64f7b69709ec4c63cae5215630fb0aa9"
+  },
+  "sample_packet_headline": "H1-2027 seasonal context (SP500, pre-election): arithmetic sum +12.10% / compounded-of-averages +12.66% \u2014 READ-ONLY, Gate-6 tighten-only.",
+  "sample_packet_checks": {
+    "execution_decision_toplevel": null,
+    "gate6_may_authorize": false,
+    "june_expiration": {
+      "month": "2027-06",
+      "third_friday": "2027-06-18",
+      "expiration": "2027-06-17",
+      "weekday": "Thursday",
+      "holiday_adjusted": true,
+      "reasons": [
+        "3rd Friday 2027-06-18 listed as market holiday in Almanac calendar (Juneteenth observed (closed))",
+        "expiration moved back to 2027-06-17 (Thursday)"
+      ],
+      "official_verification": "pending_official"
+    },
+    "exchange_verification": "pending_official"
+  },
+  "backtest_summary": {
+    "per_year": [
+      {
+        "year": 2025,
+        "seasonal_h1_gross_pct": 5.4208,
+        "buyhold_full_year_gross_pct": 16.3527,
+        "h1_months_complete": true
+      },
+      {
+        "year": 2026,
+        "seasonal_h1_gross_pct": 9.5099,
+        "buyhold_full_year_gross_pct": 8.5509,
+        "h1_months_complete": true
+      }
+    ],
+    "verdict": "INSUFFICIENT_SAMPLE \u2014 local history too short to promote any seasonal edge claim; module ships as read-only intelligence only."
+  },
+  "independent_verification": {
+    "agent": "skill-audit-blind",
+    "accepted": true,
+    "checks_pass": "10/10",
+    "gaps": [
+      "top-level execution_decision key added after verification (packet-only change; retested green)"
+    ],
+    "verdict": "Accepted: all 10 independent checks pass; seasonal layer is frozen, correctly labelled, and read-only with no execution authority path."
+  },
+  "regression": {
+    "targeted": "53 passed (seasonal x3 files + event_calendar + live_read + cockpit_balance)",
+    "full_suite": "963 passed, 20 failed \u2014 all 20 pre-existing dirty-tree WIP (completion_latch/epistemic/confluence_zone/spine_realtime/activation), none import seasonal"
+  },
+  "promotion_verdict": "PROMOTE AS READ-ONLY INTELLIGENCE ONLY (v1.0). NOT promoted as signal/edge: backtest n=2y INSUFFICIENT_SAMPLE, exchange holidays pending_official, daily probabilities partial. Gate-6 tighten-only preserved; sealed execution baseline untouched."
+}

@@ -965,6 +965,51 @@ def render_event_radar_block(event_radar: dict[str, Any] | None) -> str:
     )
 
 
+
+def render_seasonal_intelligence_block(seasonal: dict[str, Any] | None) -> str:
+    """Seasonal Intelligence v1.0 calendar packet — READ-ONLY context.
+
+    Renders the frozen Almanac H1 layer beside Event Radar. Authority is
+    displayed, never exercised: execution_decision stays None and Gate-6
+    tighten-only is shown verbatim. Unknown daily probabilities render as
+    'n/a (not transcribed)' — never interpolated.
+    """
+    ctx = seasonal or {}
+    if not ctx.get("available"):
+        return ""
+    layers = ctx.get("layers") or {}
+    hist = layers.get("historical_seasonality") or {}
+    math_block = hist.get("h1_return_math") or {}
+    conf = ctx.get("confluence") or {}
+    auth = ctx.get("authority") or {}
+    g6 = ctx.get("gate6") or {}
+    cal = ctx.get("calendar") or {}
+    exp_today = (conf.get("expiration") or {}).get("expiration")
+    daily_known = conf.get("daily_probability_known")
+    daily_val = conf.get("daily_probability_pct")
+    daily_txt = f"{daily_val:.1f}% up (21yr)" if daily_known and isinstance(daily_val, (int, float)) else "n/a (not transcribed)"
+    disc = hist.get("known_discrepancies") or []
+    chips = " ".join(
+        f'<span style="display:inline-block;padding:2px 8px;border:1px solid {MUTE};border-radius:999px;color:#adbac7;font-size:11px;margin:2px 6px 2px 0">{_esc(k)}</span>'
+        for k in (conf.get("live_inputs_used") or [])
+    )
+    return (
+        f'<div style="border:1px solid {BLUE};background:{SURFACE};padding:12px;margin:10px 0;border-radius:8px">'
+        f'<div style="color:{MUTE};font-size:11px;letter-spacing:.08em;font-weight:bold">SEASONAL INTELLIGENCE v1.0 · Almanac 2027 H1 · READ-ONLY</div>'
+        f'<div style="color:#adbac7;font-size:13px;margin-top:4px;{WRAP}">{_esc(ctx.get("headline") or "")}</div>'
+        f'<div style="color:#adbac7;font-size:12px;margin-top:4px">'
+        f'H1 ({_esc(ctx.get("index"))}): arithmetic sum {_esc(math_block.get("arithmetic_sum_pct"))}% · '
+        f'compounded-of-averages {_esc(math_block.get("compounded_pct_of_monthly_averages"))}% · '
+        f'seasonal month {_esc((conf.get("seasonal_month") or {}).get("avg_pct"))}% · '
+        f'daily D/S/N {daily_txt} · monthly expiry {_esc(exp_today)}</div>'
+        f'<div style="color:#adbac7;font-size:12px;margin-top:4px">confluence: {_esc(conf.get("alignment"))} · inputs {_esc(", ".join(conf.get("live_inputs_used") or [])) or "none"} · '
+        f'Gate-6: {_esc(g6.get("mode"))} (may authorize execution: {_esc(g6.get("may_authorize_execution"))}; may increase size: {_esc(g6.get("may_increase_position_size"))})</div>'
+        f'<div style="color:{MUTE};font-size:11px;margin-top:4px">known discrepancies preserved: {_esc(len(disc))} · exchange verification: {_esc((cal.get("exchange_verification") or {}).get("status"))} · {chips}</div>'
+        "</div>"
+    )
+
+
+
 def render_macro_overlay_block(macro_overlay: dict[str, Any] | None) -> str:
     """Live macro regime: VIX level, VIX term structure, 10Y rate impulse.
 
@@ -1277,6 +1322,7 @@ def render_live_read_html(
     dealer_positioning: dict[str, Any] | None = None,
     macro_overlay: dict[str, Any] | None = None,
     event_radar: dict[str, Any] | None = None,
+    seasonal_intelligence: dict[str, Any] | None = None,
     post_apple_rotation: dict[str, Any] | None = None,
     regime_read: dict[str, Any] | None = None,
     gap_fill_edge: dict[str, Any] | None = None,
@@ -1370,6 +1416,7 @@ body {{ margin:0; min-height:100vh; overflow-x:hidden; overflow-y:auto; -webkit-
 <h3 style=\"font-size:14px;color:#e6edf3;margin:14px 0 4px\">THE READ</h3>
 {read_cards}
 {render_event_radar_block(event_radar)}
+{render_seasonal_intelligence_block(seasonal_intelligence)}
 {render_post_apple_rotation_block(post_apple_rotation)}
 {render_auction_context_block(auction_context)}
 {render_open_resolution_block(open_resolution)}

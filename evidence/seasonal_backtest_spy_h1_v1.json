@@ -1,0 +1,66 @@
+{
+  "schema": "sharpedge.seasonal_backtest.h1_walkforward.v1",
+  "symbol": "SPY",
+  "rule": "long through Jan-Jun months, flat Jul-Dec (pre-registered; walk-forward = no parameter fitting on test years)",
+  "data": {
+    "db": "data/spy_truth.db",
+    "years_tested": [
+      2025,
+      2026
+    ],
+    "limitation": "Local bars_daily history is short (~2024+); this tests method/mechanics on a tiny sample and CANNOT confirm or refute 1950-2026 Almanac frequencies."
+  },
+  "per_year": [
+    {
+      "year": 2025,
+      "seasonal_h1_gross_pct": 5.4208,
+      "buyhold_full_year_gross_pct": 16.3527,
+      "h1_months_complete": true
+    },
+    {
+      "year": 2026,
+      "seasonal_h1_gross_pct": 9.5099,
+      "buyhold_full_year_gross_pct": 8.5509,
+      "h1_months_complete": true
+    }
+  ],
+  "seasonal_h1": {
+    "n": 2,
+    "mean_pct": 7.4653,
+    "stdev_pct": 2.8915,
+    "ci95_pct": [
+      5.4208,
+      9.5099
+    ]
+  },
+  "buyhold_full_year": {
+    "n": 2,
+    "mean_pct": 12.4518,
+    "stdev_pct": 5.5167,
+    "ci95_pct": [
+      8.5509,
+      16.3527
+    ]
+  },
+  "cost_sensitivity_bps_round_trip": {
+    "0.0": {
+      "seasonal_mean_net_pct": 7.4653,
+      "buyhold_mean_net_pct": 12.4518
+    },
+    "2.0": {
+      "seasonal_mean_net_pct": 7.4453,
+      "buyhold_mean_net_pct": 12.4318
+    },
+    "5.0": {
+      "seasonal_mean_net_pct": 7.4153,
+      "buyhold_mean_net_pct": 12.4018
+    },
+    "10.0": {
+      "seasonal_mean_net_pct": 7.3653,
+      "buyhold_mean_net_pct": 12.3518
+    }
+  },
+  "uncertainty": "Bootstrap 95% CI on mean annual return; n is tiny so CIs will be wide \u2014 that width IS the finding.",
+  "verdict": "INSUFFICIENT_SAMPLE \u2014 local history too short to promote any seasonal edge claim; module ships as read-only intelligence only.",
+  "authority": "research_only; backtest cannot authorize execution (Gate-6 tighten-only preserved downstream)"
+}
