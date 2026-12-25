@@ -1,3 +1,4 @@
+import argparse
 import os
 import sqlite3
 from datetime import datetime
@@ -121,7 +122,47 @@ def strength_live(base_strength: int, overlay_boost: float) -> int:
     s = int(base_strength) + add
     return max(0, min(5, s))
 
-def main():
+def build_summary(trades_df: pd.DataFrame, cost_bps: float = 0.0) -> pd.DataFrame:
+    """Per (strength, side) summary with an account-cost haircut.
+
+    ``cost_bps`` is a ROUND-TRIP cost in basis points of the UNDERLYING move
+    (entry + exit combined). Net return = gross ret - cost_bps/1e4.
+
+    Honesty note baked into the output: ``breakeven_bps`` = gross avg_ret in
+    bps, i.e. the round-trip underlying cost that zeroes each row's edge. It is
+    assumption-free. Because the traded instrument is a DEBIT SPREAD, the real
+    drag (crossing the option bid/ask twice + commissions) is strictly WORSE
+    than the same cost expressed on the underlying -- so a row that dies at a
+    small underlying ``cost_bps`` is certainly dead in the account.
+    """
+    df = trades_df.copy()
+    cost_frac = cost_bps / 1e4
+    df["ret_net"] = df["ret"] - cost_frac
+    df["ret_net_weighted"] = df["ret_net"] * df["aggression_mult"]
+
+    def summarize(g: pd.DataFrame) -> pd.Series:
+        avg = g["ret"].mean()
+        return pd.Series(
+            {
+                "n": len(g),
+                "avg_ret": avg,
+                "avg_ret_net": g["ret_net"].mean(),
+                "avg_ret_weighted": g["ret"].mul(g["aggression_mult"]).mean(),
+                "avg_ret_net_weighted": g["ret_net_weighted"].mean(),
+                "winrate": (g["ret"] > 0).mean(),
+                "winrate_net": (g["ret_net"] > 0).mean(),
+                "breakeven_bps": avg * 1e4,
+                "stop_rate": (g["outcome"] == "stop").mean(),
+                "avg_aggr": g["aggression_mult"].mean(),
+            }
+        )
+
+    return (
+        df.groupby(["permission_strength_live", "side"]).apply(summarize).reset_index()
+    )
+
+
+def main(cost_bps: float = 0.0):
     con = connect()
     try:
         bars = read_bars(con)
@@ -247,23 +288,7 @@ def main():
         # Weighted return (aggression applied)
         trades_df["ret_weighted"] = trades_df["ret"] * trades_df["aggression_mult"]
 
-        # Summary by strength
-        def summarize(g):
-            n = len(g)
-            avg = g["ret"].mean()
-            avg_w = g["ret_weighted"].mean()
-            win = (g["ret"] > 0).mean()
-            stop_rate = (g["outcome"] == "stop").mean()
-            return pd.Series({
-                "n": n,
-                "avg_ret": avg,
-                "avg_ret_weighted": avg_w,
-                "winrate": win,
-                "stop_rate": stop_rate,
-                "avg_aggr": g["aggression_mult"].mean(),
-            })
-
-        summary = trades_df.groupby(["permission_strength_live", "side"]).apply(summarize).reset_index()
+        summary = build_summary(trades_df, cost_bps=cost_bps)
 
         trades_path = "outputs/breakout_backtest_trades.csv"
         summary_path = "outputs/breakout_backtest_summary.csv"
@@ -272,10 +297,28 @@ def main():
 
         print(f"Wrote {trades_path} ({len(trades_df)} trades)")
         print(f"Wrote {summary_path}")
+        print(f"\nRound-trip cost applied: {cost_bps:.1f} bps of underlying.")
+        print(
+            "breakeven_bps = gross round-trip underlying cost that zeroes each "
+            "row's edge.\nTraded instrument is a debit spread: real drag is "
+            "STRICTLY WORSE than this underlying-equivalent figure.\n"
+        )
         print(summary.to_string(index=False))
 
     finally:
         con.close()
 
+
+def parse_args() -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--cost-bps",
+        type=float,
+        default=float(os.getenv("COST_BPS", "0")),
+        help="round-trip transaction cost in bps of the underlying move",
+    )
+    return ap.parse_args()
+
+
 if __name__ == "__main__":
-    main()
+    main(cost_bps=parse_args().cost_bps)

@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Print today's trade card without pandas."""
+"""Print today's trade card without pandas.
+
+!!! RETIRED FOR DECISIONS 2026-12-24 (see outputs/spot_mix_audit_2026-12-24.txt) !!!
+pick_latest_session_date() uses MAX(features_daily), which silently served a
+2026-12-14 card on 2026-12-24 while bars_daily was at 2026-12-23. Do NOT use
+for live decisions. Use SHARPEDGE-TRADE-CARD-2026-12-24.txt / fresh generator,
+and require an explicit --date until a staleness assert vs bars_daily lands.
+Kept for history/replay only. Demotion: stale_signal_demotion_2026-12-24.json
+"""
 
 from __future__ import annotations
 
