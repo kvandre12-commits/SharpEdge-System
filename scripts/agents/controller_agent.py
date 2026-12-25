@@ -173,6 +173,26 @@ def decide(evidence: dict[str, Any]) -> dict[str, Any]:
     else:
         risk_flags.append("missing_latest_signal")
 
+    # Epistemic-v2 (V2): presence is readiness, not evidence quality.
+    # Artifact presence still recorded (checklist), but "post" confidence
+    # requires the signal artifact to be FRESH (<=3d, mirroring agent_v1
+    # MAX_CURRENT_AGE_DAYS floor). Stale-but-present earns readiness
+    # reasons only — it cannot mint a >=0.55 post on ancient inputs.
+    _signal_date = str(signal.get("date") or "")
+    _signal_fresh = False
+    if _signal_date:
+        try:
+            from datetime import UTC as _UTC, datetime as _dt
+
+            _sd = _dt.fromisoformat(_signal_date)
+            _sd = _sd.replace(tzinfo=_UTC) if _sd.tzinfo is None else _sd
+            _signal_fresh = (_dt.now(_UTC) - _sd.astimezone(_UTC)).days <= 3
+        except ValueError:
+            _signal_fresh = False
+    if signal and not _signal_fresh:
+        risk_flags.append("stale_latest_signal")
+        reasons.append("signal artifact present but stale (>3d) \u2014 readiness only, not evidence")
+
     if monitor:
         score += 0.20
         reasons.append(f"Robinhood FVG monitor decision={monitor.get('decision', 'unknown')}")

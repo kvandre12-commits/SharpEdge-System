@@ -29,6 +29,31 @@ OUT_TXT = OUTDIR / "agent_v1_decision.txt"
 _FLOOR_MAX_CURRENT_AGE_DAYS = 3
 _FLOOR_MAX_OPTIONS_AGE_DAYS = 7
 _FLOOR_MIN_STANDARD_SAMPLE_N = 30
+
+
+def _blocking_root_causes(reasons, controller_decision, monitor_decision):
+    """Epistemic-v2 root-cause map: one cause, one vote (V1).
+
+    controller_hold fires because the controller holds on ANY risk flag,
+    prominently monitor_no_trade — counting both double-counts one
+    observation (audit D4, runtime probe A2). low_sample is flag-only
+    post-V4 and therefore never a hard vote.
+    """
+    rc = {}
+    for r in reasons:
+        if r.startswith("controller_") and monitor_decision != "watch":
+            rc[r] = "monitor_no_trade"
+        elif r == "stale_or_missing_inputs":
+            rc[r] = "frozen_pipeline"
+        elif r.startswith("monitor_"):
+            rc[r] = "monitor_no_trade"
+        elif r.startswith("risk_state_"):
+            rc[r] = "risk_layer"
+        elif r in ("database_missing", "pipeline_warnings_present"):
+            rc[r] = "pipeline_integrity"
+        else:
+            rc[r] = r
+    return rc
 try:
     _env_max_current = int(os.getenv("AGENT_V1_MAX_CURRENT_AGE_DAYS", str(_FLOOR_MAX_CURRENT_AGE_DAYS)))
 except ValueError:
@@ -325,7 +350,13 @@ def build_contract() -> dict[str, Any]:
 
     sample_n = as_int(risk.get("sample_n"))
     if sample_n < MIN_STANDARD_SAMPLE_N:
-        blocking_reasons.append(f"sample_n_below_{MIN_STANDARD_SAMPLE_N}")
+        # Epistemic-v2 (V4): sample floor is a TIER, not a veto. The hard-30
+        # blocker was structurally unreachable (max bucket n=16 over 167
+        # buckets) — a permanent fixture masquerading as discipline
+        # (epistemic_audit_2026-12-24 §3). Floor constant retained (S1
+        # safeguard: env cannot weaken below 30); consequence demoted to
+        # risk_flag + PROBE sizing context. trade_edge still requires
+        # STANDARD/AGGRESSIVE deployment_state, so low-n cannot mint trust.
         risk_flags.append("low_sample")
 
     freshness_inputs = input_freshness(monitor, context)
@@ -376,6 +407,12 @@ def build_contract() -> dict[str, Any]:
         "risk_state": deployment_state,
         "max_capital_risk_pct": max_risk,
         "blocking_reasons": sorted(set(blocking_reasons)),
+        # Epistemic-v2 (V1): root-cause dedup sidecar. controller_hold is
+        # DERIVED from monitor_no_trade (controller_agent: any monitor
+        # risk_flag => hold) — same cause must cast ONE vote, not two.
+        # stale_or_missing_inputs + sample floor share the frozen-pipeline
+        # root; sample is now flag-only (V4) so it casts no hard vote.
+        "blocking_root_causes": _blocking_root_causes(blocking_reasons, controller_decision, monitor_decision),
         "risk_flags": sorted(set(risk_flags)),
         "required_human_action": required_human_action,
         "freshness": {

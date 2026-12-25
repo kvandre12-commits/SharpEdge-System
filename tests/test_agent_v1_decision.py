@@ -176,7 +176,11 @@ class AgentV1DecisionTests(unittest.TestCase):
 
         self.assertFalse(contract["trade_allowed"])
         self.assertFalse(contract["broker_order_allowed"])
-        self.assertIn("sample_n_below_30", contract["blocking_reasons"])
+        # Epistemic-v2 (V4, Christmas Sovereignty B): sample floor demoted
+        # from hard blocker to tier/flag — structurally unreachable veto
+        # (max bucket n=16) retired per audit §3. Stale inputs still block.
+        self.assertNotIn("sample_n_below_30", contract["blocking_reasons"])
+        self.assertIn("low_sample", contract["risk_flags"])
         self.assertIn("stale_or_missing_inputs", contract["blocking_reasons"])
         self.assertIn("freshness_gate_failed", contract["risk_flags"])
 

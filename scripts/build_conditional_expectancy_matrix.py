@@ -273,6 +273,12 @@ def build_matrix(df):
         row.update({
             "n": int(len(g)),
             "fill_rate": float(g["_fill"].mean()),
+            # Epistemic-v2 dispersion (P1/P2): within-bucket fill-rate spread
+            # must be stored, not laundered by pooling. sd uses ddof=1;
+            # n==1 -> 0.0 by definition (no within-bucket variance observable).
+            "fill_rate_sd": float(g["_fill"].std(ddof=1)) if len(g) > 1 else 0.0,
+            "fill_rate_min": float(g["_fill"].min()),
+            "fill_rate_max": float(g["_fill"].max()),
             "direct_fill_rate": float(g["_direct_fill"].mean()),
             "failed_fill_rate": float(g["_failed_fill"].mean()),
             "avg_time_to_fill_minutes": float(g["_time_to_fill"].mean()),
@@ -305,6 +311,18 @@ def build_matrix(df):
     ], ascending=[False, False, False, False]).reset_index(drop=True)
 
     out["build_ts"] = datetime.now(timezone.utc).isoformat()
+
+    # Epistemic-v2 (P2): heterogeneity flag at PARENT (event_type) level —
+    # a pooled verdict over parents whose child buckets disagree wildly
+    # (e.g. CLEAN_BREAKDOWN 0/1/0, spread 1.0) must be flagged, not silent.
+    _parent_spread = (
+        out.groupby("event_type")["fill_rate"].agg(lambda s: float(s.max() - s.min()))
+        if "event_type" in out.columns
+        else {}
+    )
+    out["heterogeneity_flag"] = out["event_type"].map(
+        lambda e: "HIGH_DISPERSION" if float(_parent_spread.get(e, 0.0)) >= 0.5 else "OK"
+    )
     return out
 
 
