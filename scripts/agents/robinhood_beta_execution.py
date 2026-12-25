@@ -27,7 +27,11 @@ from scripts.agents.agent_language_views import (
     resolve_workflow_state,
 )
 
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 MONITOR_JSON = OUTDIR / "robinhood_fvg_monitor.json"
 CONTRACT_JSON = OUTDIR / "agent_v1_decision.json"
 BRIEF_JSON = OUTDIR / "operator_brief.json"

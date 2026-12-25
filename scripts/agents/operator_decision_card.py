@@ -16,7 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 COCKPIT_DIR = Path("cockpit")
 DEFAULT_SIGNAL = OUTDIR / "signal.json"
 DEFAULT_EXPRESSION = OUTDIR / "spy_option_expression.json"

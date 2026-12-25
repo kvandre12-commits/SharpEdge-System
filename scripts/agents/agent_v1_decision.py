@@ -17,7 +17,11 @@ from typing import Any
 
 DB_PATH = Path(os.getenv("SPY_DB_PATH", "data/spy_truth.db"))
 SYMBOL = os.getenv("SYMBOL", "SPY").upper()
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 
 CONTROLLER_JSON = OUTDIR / "agent_controller_decision.json"
 MONITOR_JSON = OUTDIR / "robinhood_fvg_monitor.json"

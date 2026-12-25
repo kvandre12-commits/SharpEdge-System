@@ -15,7 +15,11 @@ except ModuleNotFoundError:  # pragma: no cover
     from overnight_carry_view import write_outputs
 
 
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 PRESET_FILTERS = {
     "failed_breakdown": {"event_type": "FAILED_BREAKDOWN"},
     "clean_breakdown": {"event_type": "CLEAN_BREAKDOWN"},

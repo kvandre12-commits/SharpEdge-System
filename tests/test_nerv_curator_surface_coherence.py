@@ -19,18 +19,25 @@ def test_curator_cli_runs_directly_outside_repo_root(tmp_path: Path) -> None:
     script = (
         Path(__file__).resolve().parents[1] / "scripts" / "agents" / "nerv_curator.py"
     )
+    # Portable paths (2026-12-25): outputs resolve via SHARPEDGE_HOME,
+    # not CWD — running outside the repo root must not scatter outputs.
+    import os
 
+    env = dict(os.environ, SHARPEDGE_HOME=str(tmp_path / "SharpEdge-System"))
     result = subprocess.run(
         [sys.executable, str(script)],
         cwd=tmp_path,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
     )
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "outputs" / "nerv_curator.json").exists()
-    assert (tmp_path / "outputs" / "nerv_curator.txt").exists()
+    root = tmp_path / "SharpEdge-System"
+    assert (root / "outputs" / "nerv_curator.json").exists()
+    assert (root / "outputs" / "nerv_curator.txt").exists()
+    assert not (tmp_path / "outputs").exists()
 
 
 def test_curator_prefers_live_cockpit_spot_and_avoids_na_guidance(

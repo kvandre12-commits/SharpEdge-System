@@ -27,7 +27,11 @@ from scripts.agents.nerv_curator_output import (
     write_packet_files,
 )
 
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 DEFAULT_BOARD_CANDIDATES = (
     OUTDIR / "nerv_cockpit_standard" / "nerv_liquidity_board.json",
     OUTDIR / "nerv_watchlist" / "nerv_liquidity_board.json",

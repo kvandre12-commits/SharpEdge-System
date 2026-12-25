@@ -14,7 +14,11 @@ except ModuleNotFoundError:  # pragma: no cover
     from option_expression_logic import build_branch_greek_dollar_plan
     from option_expression_view import write_outputs
 
-OUTDIR = Path('outputs')
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py)
 SIGNAL_JSON = OUTDIR / 'signal.json'
 POSITION_LAB_JSON = OUTDIR / 'spy_position_lab.json'
 APPROVAL_JSON = OUTDIR / 'approval_decision.json'

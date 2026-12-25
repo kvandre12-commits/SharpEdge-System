@@ -10,7 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 JOURNAL_JSONL = OUTDIR / "operator_journal_append.jsonl"
 WATCHLIST_JSON = OUTDIR / "operator_watchlist.json"
 OUT_JSON = OUTDIR / "operator_session_review.json"

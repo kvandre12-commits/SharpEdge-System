@@ -18,7 +18,11 @@ from scripts.agents.agent_language_views import (
     sha256_file,
 )
 
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 BRIEF_JSON = OUTDIR / "operator_brief.json"
 WATCHLIST_JSON = OUTDIR / "operator_watchlist.json"
 CONTRACT_JSON = OUTDIR / "agent_v1_decision.json"

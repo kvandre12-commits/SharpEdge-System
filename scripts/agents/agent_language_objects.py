@@ -23,7 +23,11 @@ from pathlib import Path
 from typing import Any
 
 AGENT_ID = os.getenv("AGENT_LANGUAGE_AGENT_ID", "code-puppy-ce5830")
-OUTDIR = Path("outputs")
+try:
+    from scripts.agents.paths import outputs_dir as _outputs_dir
+except ModuleNotFoundError:  # loose-script execution
+    from paths import outputs_dir as _outputs_dir
+OUTDIR = _outputs_dir()  # portable: SHARPEDGE_HOME-aware (paths.py); legacy CWD form preserved when unset+derived-clean
 CONTROLLER_JSON = OUTDIR / "agent_controller_decision.json"
 MONITOR_JSON = OUTDIR / "robinhood_fvg_monitor.json"
 CONTRACT_JSON = OUTDIR / "agent_v1_decision.json"
