@@ -20,8 +20,10 @@ import datetime as dt
 from typing import Any, Optional
 
 # ---------------------------------------------------------------------------
-# VERIFY THESE against federalreserve.gov and treasurydirect.gov before trusting.
+# FOMC dates verified against the Federal Reserve calendar on 2026-12-05.
 # FOMC = second (decision) day; 2pm ET statement.
+FOMC_SOURCE_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+FOMC_DECISION_TIME_ET = "14:00"
 # ---------------------------------------------------------------------------
 FOMC_DATES: list[str] = [
     # 2025 (verify)
@@ -33,7 +35,7 @@ FOMC_DATES: list[str] = [
     "2025-09-17",
     "2025-10-29",
     "2025-12-10",
-    # 2026 (VERIFY — likely dates, confirm official schedule)
+    # 2026 (verified against the official Federal Reserve calendar)
     "2026-01-28",
     "2026-03-18",
     "2026-04-29",
@@ -109,17 +111,34 @@ EARNINGS_DATES: dict[str, list[str]] = {
     "RDDT": [],
 }
 
+# Officially verified one-off policy hearings with a plausible market impact.
+# Keep these explicit: a congressional calendar is not a trade signal, and broad
+# web scraping would manufacture more noise than edge.
+POLICY_EVENTS: list[dict[str, str]] = [
+    {
+        "type": "policy",
+        "date": "2026-12-03",
+        "time_et": "10:00",
+        "ticker": "NVDA",
+        "label": "NVIDIA CEO Senate hearing",
+        "source_url": "https://www.banking.senate.gov/hearings/protecting-americas-ai-advantage-oversight-of-us-export-controls",
+    }
+]
+
 EVENT_LABELS = {
     "fomc": "FOMC decision",
     "jobs": "Jobs report (NFP)",
     "treasury": "Treasury refunding (QRA)",
     "treasury_auction": "Treasury auction",
     "earnings": "earnings",
+    "policy": "Policy hearing",
 }
 
 
 def event_label(event: dict[str, str]) -> str:
-    """Human label for an event, specializing earnings by ticker."""
+    """Human label for an event, specializing named and earnings events."""
+    if event.get("label"):
+        return event["label"]
     etype = event.get("type", "")
     if etype == "earnings":
         ticker = event.get("ticker", "")
@@ -166,6 +185,9 @@ def all_events_in_range(start: dt.date, end: dt.date) -> list[dict[str, str]]:
         for d in dates:
             if lo <= d <= hi:
                 events.append({"type": "earnings", "date": d, "ticker": ticker})
+    for event in POLICY_EVENTS:
+        if lo <= event["date"] <= hi:
+            events.append(dict(event))
     for d in nfp_dates_in_range(start, end):
         events.append({"type": "jobs", "date": d})
     events.sort(key=lambda e: (e["date"], e["type"]))
@@ -207,12 +229,15 @@ def build_event_radar_live(
     def _decorate(e: dict[str, str]) -> dict[str, Any]:
         d = dt.date.fromisoformat(e["date"])
         days_to = (d - today).days
+        is_fomc = e["type"] == "fomc"
         return {
             "type": e["type"],
             "date": e["date"],
             "days_to": days_to,
+            "time_et": FOMC_DECISION_TIME_ET if is_fomc else e.get("time_et"),
             "ticker": e.get("ticker"),
             "label": event_label(e),
+            "source_url": FOMC_SOURCE_URL if is_fomc else e.get("source_url"),
         }
 
     upcoming_dec = [_decorate(e) for e in upcoming][:5]
@@ -293,7 +318,10 @@ __all__ = [
     "EARNINGS_DATES",
     "EVENT_LABELS",
     "FOMC_DATES",
+    "FOMC_DECISION_TIME_ET",
+    "FOMC_SOURCE_URL",
     "MEGA_CAP_EARNINGS_HEADLINERS",
+    "POLICY_EVENTS",
     "TREASURY_AUCTION_DATES",
     "TREASURY_QRA_DATES",
     "all_events_in_range",
