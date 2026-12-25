@@ -16,10 +16,11 @@ COCKPIT = ROOT / "cockpit"
 if str(COCKPIT) not in sys.path:
     sys.path.insert(0, str(COCKPIT))
 
-from market_data_sources import (  # noqa: E402
-    fetch_cboe_options_book,
-    fetch_yahoo_regular_session_chart_rows,
-)
+from market_data_sources import fetch_cboe_options_book  # noqa: E402
+
+# Provider-agnostic price rows: Alpaca real-time (5m/5d) when creds are present,
+# else the historical Yahoo feed. Same row contract AND freshness heartbeat.
+from price_feed import fetch_regular_session_chart_rows  # noqa: E402
 
 try:  # noqa: E402
     from scripts.agents.position_steward_logic import (
@@ -132,7 +133,7 @@ def refresh(spec: dict[str, Any], *, now: datetime | None = None) -> dict[str, A
     symbol = str(spec.get("symbol") or "").upper()
     if symbol != "GME":
         raise ValueError("this approved steward run is restricted to GME")
-    rows, yahoo_source = fetch_yahoo_regular_session_chart_rows(
+    rows, price_source = fetch_regular_session_chart_rows(
         symbol,
         interval="5m",
         range_="5d",
@@ -143,7 +144,7 @@ def refresh(spec: dict[str, Any], *, now: datetime | None = None) -> dict[str, A
     spot = float(cboe_spot or session.get("spot") or 0.0)
     freshness = build_freshness(
         now=now,
-        yahoo_source=yahoo_source,
+        yahoo_source=price_source,
         cboe_source=cboe_source,
         session=session,
     )
@@ -155,7 +156,7 @@ def refresh(spec: dict[str, Any], *, now: datetime | None = None) -> dict[str, A
         quotes=_flatten_options_book(book),
         freshness=freshness,
         as_of=now.astimezone(NY).date(),
-        sources={"price": yahoo_source, "options": cboe_source},
+        sources={"price": price_source, "options": cboe_source},
     )
 
 

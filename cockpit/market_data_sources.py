@@ -5,9 +5,23 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from http_utils import request_json_with_backoff
+try:
+    from cockpit.http_utils import request_json_with_backoff
+except ModuleNotFoundError:  # pragma: no cover - path execution fallback
+    from http_utils import request_json_with_backoff
 
 UA = {"User-Agent": "Mozilla/5.0"}
+# CBOE's delayed-quotes CDN rejects bare/minimal agents (HTTP 403). A
+# browser-shaped header set returns 200 with the full option chain; Yahoo
+# continues to work with the same headers.
+CBOE_UA = {
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/120 Safari/537.36"
+    ),
+    "Accept": "application/json",
+    "Referer": "https://www.cboe.com/",
+}
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 CNBC_QUOTE_URL = "https://quote.cnbc.com/quote-html-webservice/quote.htm"
 CBOE_OPTIONS_URL = (
@@ -41,6 +55,31 @@ def _safe_int(value: Any) -> int | None:
         return int(float(value))
     except (TypeError, ValueError):
         return None
+
+
+def _cnbc_trade_time_utc(quote: dict[str, Any]) -> str | None:
+    """Return the provider's trade timestamp, never its cache timestamp.
+
+    CNBC's ``last_time_msec`` can describe when a cached quote packet was served
+    even while ``last`` is still yesterday's close. Prefer the explicit regular
+    trade timestamp/date; use the millisecond field only when CNBC supplied no
+    trade-time field at all.
+    """
+    raw = quote.get("reg_last_time") or quote.get("last_time")
+    if raw:
+        try:
+            parsed = dt.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.UTC)
+            return parsed.astimezone(dt.UTC).isoformat()
+        except ValueError:
+            return None
+    last_time_ms = _safe_int(quote.get("last_time_msec"))
+    return (
+        dt.datetime.fromtimestamp(last_time_ms / 1000, tz=dt.UTC).isoformat()
+        if last_time_ms
+        else None
+    )
 
 
 def fetch_yahoo_chart_result(
@@ -134,12 +173,7 @@ def fetch_cnbc_quote_source(
     )
     quotes = payload.get("QuickQuoteResult", {}).get("QuickQuote") or []
     quote = quotes[0] if quotes else {}
-    last_time_ms = _safe_int(quote.get("last_time_msec"))
-    last_time_utc = (
-        dt.datetime.fromtimestamp(last_time_ms / 1000, tz=dt.UTC).isoformat()
-        if last_time_ms
-        else None
-    )
+    last_time_utc = _cnbc_trade_time_utc(quote)
     return {
         "provider": "cnbc",
         "endpoint": "quote-html-webservice/quote",
@@ -415,6 +449,7 @@ def read_options_surface(
 
     if not book:
         return {
+            "available": False,
             "exp": None,
             "call_wall": None,
             "put_wall": None,
@@ -488,6 +523,7 @@ def read_options_surface(
     )
 
     return {
+        "available": True,
         "exp": expiry.isoformat(),
         "call_wall": call_wall,
         "put_wall": put_wall,
@@ -547,7 +583,7 @@ def fetch_cboe_options_book(
 ) -> tuple[float, dict[Any, dict[float, dict[str, dict[str, Any]]]], dict[str, Any]]:
     data = request_json_with_backoff(
         CBOE_OPTIONS_URL.format(symbol=symbol),
-        headers=UA,
+        headers=CBOE_UA,
         timeout=timeout,
         attempts=3,
         base_sleep_seconds=1.0,
@@ -576,6 +612,7 @@ def fetch_cboe_options_book(
     source = {
         "provider": "cboe",
         "endpoint": "delayed_quotes/options",
+        "available": True,
         "symbol": symbol,
         "option_count": len(options),
         "current_price": _safe_float(data.get("current_price")),

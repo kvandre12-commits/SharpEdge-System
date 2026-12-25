@@ -167,6 +167,18 @@ def compute_metrics(con, snapshot_ts):
 
     call_oi_by, put_oi_by = fetch_oi_by_strike(con, session_date, DTE_MIN, DTE_MAX)
 
+    # Fallback: when the Alpaca options_open_interest_daily table has no rows for
+    # this session, use the CBOE snapshot's per-strike call_oi/put_oi (already in
+    # `rows`). Keeps original Alpaca behavior whenever that table is populated.
+    if not call_oi_by and not put_oi_by:
+        for r in rows:
+            k = r[1]
+            if k is None:
+                continue
+            strike = float(k)
+            call_oi_by[strike] = call_oi_by.get(strike, 0) + int(r[2] or 0)
+            put_oi_by[strike] = put_oi_by.get(strike, 0) + int(r[3] or 0)
+
     total_call_oi = sum(call_oi_by.values())
     total_put_oi = sum(put_oi_by.values())
     pcr_oi = (total_put_oi / total_call_oi) if total_call_oi else None

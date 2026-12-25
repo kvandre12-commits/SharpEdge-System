@@ -79,6 +79,29 @@ def test_drop_terminal_placeholder_rows_keeps_only_row_and_nonflat_zero_volume()
     assert mds._drop_terminal_placeholder_rows(nonflat) == (nonflat, 0)
 
 
+def test_fetch_cnbc_quote_uses_trade_time_not_cache_time():
+    payload = {
+        "QuickQuoteResult": {
+            "QuickQuote": [
+                {
+                    "last": "738.86",
+                    "last_time": "2026-12-02",
+                    "reg_last_time": "2026-12-02T00:00:00.000-0500",
+                    "last_time_msec": "1796306306369",
+                    "cachedTime": "Thu Dec 03 08:58:26 EST 2026",
+                }
+            ]
+        }
+    }
+
+    with patch.object(mds, "request_json_with_backoff", return_value=payload):
+        source = mds.fetch_cnbc_quote_source(timeout=5)
+
+    assert source["last_price"] == 738.86
+    assert source["last_time_utc"] == "2026-12-02T05:00:00+00:00"
+    assert source["cached_time_raw"] == "Thu Dec 03 08:58:26 EST 2026"
+
+
 def test_fetch_cboe_options_book_returns_richer_source_fields():
     payload = {
         "data": {

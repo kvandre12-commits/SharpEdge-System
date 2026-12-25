@@ -118,6 +118,42 @@ def test_apply_yahoo_display_price_prefers_live_quote_over_stale_yahoo():
     assert updated["price_authority"]["price_feed_lag_minutes"] < 0
 
 
+def test_apply_yahoo_display_price_rejects_live_quote_older_than_latest_bar():
+    pa = {
+        "spot": 733.30,
+        "day_open": 732.00,
+        "day_chg": -0.78,
+        "hi": 734.00,
+        "lo": 729.20,
+        "rng_pos": 85.0,
+        "vwap": 732.80,
+        "vs_vwap": 0.07,
+    }
+    price_source = {
+        "regular_market_price": 738.86,
+        "regular_market_time_utc": "2026-12-02T21:00:00+00:00",
+        "last_bar_utc": "2026-12-03T13:53:00+00:00",
+        "chart_previous_close": 739.05,
+    }
+    live_quote_source = {
+        "provider": "cnbc",
+        "last_price": 738.86,
+        "last_time_utc": "2026-12-02T05:00:00+00:00",
+    }
+
+    updated = apply_yahoo_display_price(
+        pa,
+        price_source,
+        quote_source={},
+        live_quote_source=live_quote_source,
+    )
+
+    assert updated["spot"] == 733.30
+    assert updated["spot_source"] == "yahoo_completed_bar_close"
+    assert updated["price_authority"]["live_quote_price"] == 738.86
+    assert updated["price_authority"]["live_quote_time_utc"] == "2026-12-02T05:00:00+00:00"
+
+
 def test_apply_yahoo_display_price_uses_cboe_when_yahoo_quote_missing():
     pa = {
         "spot": 747.33,

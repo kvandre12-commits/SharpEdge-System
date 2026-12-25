@@ -63,17 +63,43 @@ def _build_market_data_guard(
 
     gamma = gp or {}
     gamma_quality = str(gamma.get("gamma_data_quality") or "missing").lower()
+    gamma_blockers: list[str] = []
+    options_blockers: list[str] = []
+    if "options_session_missing" in blockers or "options_session_mismatch" in blockers:
+        options_blockers = [
+            b for b in blockers
+            if b in ("options_session_missing", "options_session_mismatch")
+        ]
     if gamma_quality != "ok":
-        blockers.append(f"gamma_quality_{gamma_quality}")
+        gamma_blockers.append(f"gamma_quality_{gamma_quality}")
     dte = gamma.get("dte")
     if isinstance(dte, (int, float)) and dte < 0:
-        blockers.append("gamma_expired")
+        gamma_blockers.append("gamma_expired")
+    blockers.extend(gamma_blockers)
 
+    # Tier the verdict without weakening it: hard blockers are live-feed
+    # failures (stale bars / wrong session). Gamma/options-quality blockers
+    # keep the gate BLOCKed (existing fail-closed contract) but are labeled
+    # degraded_options so a research-station feed outage is distinguishable
+    # from stale live price data.
+    hard_blockers = [
+        b for b in blockers
+        if b not in ("gamma_quality_missing", "gamma_quality_expired", "gamma_expired")
+        and not b.startswith("gamma_quality_")
+        and b not in ("options_session_missing", "options_session_mismatch")
+    ]
+    degraded = bool(options_blockers or gamma_blockers) and not hard_blockers
     return {
         "schema": MARKET_DATA_GUARD_SCHEMA,
-        "status": "eligible" if not blockers else "blocked",
+        "status": (
+            "blocked" if hard_blockers
+            else "degraded_options" if degraded
+            else "eligible"
+        ),
         "eligible": not blockers,
         "blockers": blockers,
+        "hard_blockers": hard_blockers,
+        "degraded_options_blockers": options_blockers + gamma_blockers,
         "analysis_bar_stale": analysis_stale,
         "analysis_bar_lag_minutes": price_authority.get("analysis_bar_lag_minutes"),
         "price_session_date": expected_session,

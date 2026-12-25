@@ -94,7 +94,12 @@ def _display_quote(
     cockpit. Use CBOE only as a fallback when Yahoo has no usable quote.
     """
     live, live_source, live_state, live_time = _live_quote(live_quote_source)
-    if live is not None:
+    live_dt = _iso_to_datetime(live_time)
+    last_bar_dt = _iso_to_datetime(price_source.get("last_bar_utc"))
+    live_is_current = live_dt is not None and (
+        last_bar_dt is None or live_dt >= last_bar_dt
+    )
+    if live is not None and live_is_current:
         return live, live_source, live_state, live_time
 
     extended, extended_time = _fresh_extended_quote(price_source)
@@ -106,13 +111,17 @@ def _display_quote(
             extended_time,
         )
     regular = _num(price_source.get("regular_market_price"))
-    if regular is not None and regular > 0:
+    regular_time = price_source.get("regular_market_time_utc")
+    regular_dt = _iso_to_datetime(regular_time)
+    regular_is_current = regular_dt is not None and (
+        last_bar_dt is None or regular_dt >= last_bar_dt
+    )
+    if regular is not None and regular > 0 and regular_is_current:
         return (
             regular,
             "yahoo_regular_market_price",
             "yahoo_regular_market_price",
-            price_source.get("regular_market_time_utc")
-            or price_source.get("last_bar_utc"),
+            regular_time,
         )
     return _cboe_quote(quote_source)
 
@@ -204,7 +213,14 @@ def apply_yahoo_display_price(
             "reason": "External quote unavailable; using latest completed analytics bar close.",
             "analysis_spot": bar_spot,
             "display_spot": bar_spot,
-            **lag_packet,
+            "regular_market_time_utc": source.get("regular_market_time_utc"),
+            "last_bar_utc": source.get("last_bar_utc"),
+            "chart_previous_close": source.get("chart_previous_close"),
+            "live_quote_provider": live_quote.get("provider"),
+            "live_quote_price": live_quote.get("last_price"),
+            "live_quote_time_utc": live_quote.get("last_time_utc"),
+            **_price_lag_packet(source.get("last_bar_utc")),
+            **_analysis_bar_lag_packet(source.get("last_bar_utc")),
         }
         return updated
 
