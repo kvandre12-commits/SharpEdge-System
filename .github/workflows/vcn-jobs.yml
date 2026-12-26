@@ -17,24 +17,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Decode spec
+        id: spec
         run: |
           echo "$SPEC_B64" | base64 -d > spec.json
           cat spec.json
+          KIND=$(python3 -c "import json;print(json.load(open('spec.json')).get('kind','python'))")
+          echo "kind=$KIND" >> $GITHUB_OUTPUT
         env:
           SPEC_B64: ${{ inputs.spec_b64 }}
       - name: Install Lean (elan, cached)
-        if: ${{ contains(inputs.spec_b64, 'bGVhbi12ZXJpZnk') || contains(inputs.spec_b64, 'lean') }}
+        if: steps.spec.outputs.kind == 'lean-verify'
         uses: actions/cache@v4
         with:
           path: ~/.elan
           key: elan-toolchain-${{ runner.os }}
       - name: Lean toolchain
-        if: ${{ contains(inputs.spec_b64, 'bGVhbi12ZXJpZnk') || contains(inputs.spec_b64, 'lean') }}
+        if: steps.spec.outputs.kind == 'lean-verify'
         run: |
-          if ! command -v lean >/dev/null; then
+          if ! command -v lean >/dev/null 2>&1; then
             curl https://elan.lean-lang.org -sSf | sh -s -- -y --default-toolchain leanprover/lean4:stable
           fi
           echo "$HOME/.elan/bin" >> $GITHUB_PATH
+          export PATH="$HOME/.elan/bin:$PATH"
           lean --version
       - name: Python workload
         if: contains(fromJSON('{"k":1}').k, 1)
