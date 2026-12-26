@@ -1,0 +1,6 @@
+{
+  "steps": [
+    { "from_step": 0, "to_step": 59, "entity": "player", "force": [26.0, 0.0, 0.0] },
+    { "from_step": 60, "to_step": 119, "entity": "player", "force": [26.0, 0.0, 10.0] }
+  ]
+}
