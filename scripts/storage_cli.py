@@ -57,6 +57,24 @@ def main() -> int:
     p.add_argument("--tier", default="C", choices=["R", "C", "E"])
     p.add_argument("--force", action="store_true", help="override writer guard (quiesced trees only)")
 
+    # --- Virtual Storage Network surface ---------------------------------
+    p = sub.add_parser("search", help="search the shared namespace")
+    p.add_argument("query", nargs="?", default="")
+    p.add_argument("--backend")
+    p.add_argument("--tier")
+    p.add_argument("--path")
+
+    p = sub.add_parser("stream", help="stream one member to stdout (no restore)")
+    p.add_argument("handle")
+    p.add_argument("member")
+
+    p = sub.add_parser("fetch", help="lazy-retrieve one member into the verified cache")
+    p.add_argument("handle")
+    p.add_argument("member")
+    p.add_argument("--evict-age", type=float, default=None, help="also evict cache older than N sec")
+
+    sub.add_parser("cache", help="cache stats (add --evict-all to clear)").add_argument("--evict-all", action="store_true")
+
     args = ap.parse_args()
     try:
         if args.cmd == "list":
@@ -85,6 +103,30 @@ def main() -> int:
                 print("(none — destructive archive permitted)")
         elif args.cmd == "archive":
             print(json.dumps(archive_and_evict(Path(args.path), args.name, args.tier, args.force), indent=2))
+        elif args.cmd == "search":
+            from cockpit.virtual_storage import search as vsn_search
+            for a in vsn_search(args.query, backend=args.backend, tier=args.tier, contains_path=args.path):
+                print(f"{a.handle:<62} tier={a.tier} files={a.files:>5} src={a.source_bytes/1e6:8.1f}MB")
+        elif args.cmd == "stream":
+            import sys as _sys
+            from cockpit.virtual_storage import open_member
+            with open_member(args.handle, args.member) as f:
+                while True:
+                    chunk = f.read(1 << 16)
+                    if not chunk:
+                        break
+                    _sys.stdout.buffer.write(chunk)
+        elif args.cmd == "fetch":
+            from cockpit.virtual_storage import fetch as vsn_fetch, evict_cache
+            print(vsn_fetch(args.handle, args.member))
+            if args.evict_age is not None:
+                print(json.dumps(evict_cache(max_age_seconds=args.evict_age)))
+        elif args.cmd == "cache":
+            from cockpit.virtual_storage import cache_stats, evict_cache
+            if args.evict_all:
+                print(json.dumps(evict_cache(max_age_seconds=-1)))
+            else:
+                print(json.dumps(cache_stats(), indent=2))
     except StorageError as e:
         print(f"STORAGE ERROR: {e}", file=sys.stderr)
         return 1

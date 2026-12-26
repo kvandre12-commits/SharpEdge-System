@@ -105,7 +105,12 @@ class Root:
 
 
 def configured_roots() -> list[Root]:
-    """Ordered roots that currently exist. Absent tiers are skipped."""
+    """Ordered roots that currently exist. Absent tiers are skipped.
+
+    Programmatic registrations (``register_root``) are honored after env
+    roots — this is how newly attached physical storage joins the
+    namespace at runtime without restarts or rewrites (VSN expansion).
+    """
     roots: list[Root] = []
     local = Path(os.getenv(ENV_LOCAL) or DEFAULT_LOCAL).expanduser()
     if (local / "catalog").is_dir():
@@ -116,7 +121,36 @@ def configured_roots() -> list[Root]:
             p = Path(raw).expanduser()
             if p.is_dir():
                 roots.append(Root(kind, p))
+    seen = {str(r.path) for r in roots}
+    for r in _EXTRA_ROOTS:
+        if str(r.path) not in seen and r.path.is_dir():
+            roots.append(r)
+            seen.add(str(r.path))
     return roots
+
+
+_EXTRA_ROOTS: list[Root] = []
+
+
+def registered_root_kinds() -> list[str]:
+    """Kinds of roots currently in the namespace (env + registered)."""
+    return [r.kind for r in configured_roots()]
+
+
+def register_root(kind: str, path: Path | str) -> Root:
+    """Attach a new physical root to the namespace at runtime.
+
+    The directory must already look like a backend store (``cold/`` +
+    ``catalog/``). Raises StorageError otherwise — expansion is a
+    deliberate act, never an accident of a stray mountpoint.
+    """
+    p = Path(path).expanduser()
+    if not ((p / "catalog").is_dir() and (p / "cold").is_dir()):
+        raise StorageError(f"not a backend root (need cold/ + catalog/): {p}")
+    root = Root(kind, p)
+    if root not in _EXTRA_ROOTS:
+        _EXTRA_ROOTS.append(root)
+    return root
 
 
 def _handle(backend: str, name: str, sha: str) -> str:
@@ -302,3 +336,11 @@ def store_root() -> Path:
     if not roots:
         raise StorageError("no storage roots configured")
     return roots[0].path
+
+
+# ---------------------------------------------------------------------------
+# Virtual Storage Network (VSN): searchable namespace, member streaming,
+# lazy retrieval + cache, cross-project reuse. Built on the interface
+# above — same handles, same verification, no redesign.
+# ---------------------------------------------------------------------------
+
