@@ -259,6 +259,42 @@ fn main() {
             Err(e) => { eprintln!("typed failure (bench): {e}"); std::process::exit(1); }
         }
     }
+    if args.iter().any(|a| a == "--titan") {
+        let frames_dir = args.windows(2).find(|x| x[0] == "--frames-dir").map(|x| x[1].clone())
+            .unwrap_or_else(|| "titan-frames".to_string());
+        let checkpoint = args.windows(2).find(|x| x[0] == "--checkpoint").map(|x| x[1].clone())
+            .unwrap_or_else(|| format!("{frames_dir}/checkpoint.json"));
+        let count: usize = args.windows(2).find(|x| x[0] == "--max-frames")
+            .and_then(|x| x[1].parse().ok()).unwrap_or(sharpedge_engine_v04::titan_camera::TITAN_FRAMES);
+        let w: u32 = args.windows(2).find(|x| x[0] == "--width").and_then(|x| x[1].parse().ok()).unwrap_or(1920);
+        let h: u32 = args.windows(2).find(|x| x[0] == "--height").and_then(|x| x[1].parse().ok()).unwrap_or(1080);
+        let start_frame: usize = args.windows(2).find(|x| x[0] == "--start-frame")
+            .and_then(|x| x[1].parse().ok()).unwrap_or(0);
+        let cp_path = Path::new(&checkpoint);
+        if let Some(parent) = cp_path.parent() { let _ = std::fs::create_dir_all(parent); }
+        match sharpedge_engine_v04::blackforge::run_titan_range(Path::new(&frames_dir), cp_path, start_frame, count, w, h) {
+            Ok(s) => {
+                let doc = serde_json::json!({
+                    "mode": "titan",
+                    "fps": 30,
+                    "target_frames": start_frame + count,
+                    "start_frame": start_frame,
+                    "frames_completed_total": s.frames_completed_total,
+                    "frames_rendered_this_run": s.frames_rendered_this_run,
+                    "frames_skipped_existing": s.frames_skipped_existing,
+                    "render_secs_this_run": s.render_secs,
+                    "mean_frame_ms": s.mean_frame_ms,
+                    "width": s.width, "height": s.height,
+                    "adapter": s.adapter_info, "backend": s.backend,
+                    "is_software": s.is_software,
+                    "peak_rss_kb": sharpedge_engine_v04::blackforge::peak_rss_kb(),
+                });
+                println!("{}", serde_json::to_string_pretty(&doc).unwrap());
+                std::process::exit(0);
+            }
+            Err(e) => { eprintln!("typed failure (titan): {e}"); std::process::exit(1); }
+        }
+    }
     if args.iter().any(|a| a == "--blackforge") {
         let frames_dir = args.windows(2).find(|x| x[0] == "--frames-dir").map(|x| x[1].clone())
             .unwrap_or_else(|| "blackforge-frames".to_string());

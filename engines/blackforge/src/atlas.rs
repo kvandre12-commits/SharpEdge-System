@@ -21,6 +21,7 @@ pub const DARK_STEEL: u32 = 5;
 pub const ROOF: u32 = 6;
 pub const GLASSISH: u32 = 7;
 pub const LIGHT_PANEL: u32 = 8;
+pub const REACTOR_CORE: u32 = 9; // Art Director: shaped cyan emissive (HEART)
 
 pub struct Atlas {
     /// RGBA8, a = roughness*255.
@@ -110,6 +111,10 @@ fn tile_pixel(mat: u32, x: u32, y: u32) -> (f32, f32, f32, f32) {
             // Tinted, low roughness (opaque pass)
             (0.35, 0.45, 0.52, 0.15)
         }
+        REACTOR_CORE => {
+            // THE HEART tile: saturated cyan emissive cell (Art Director).
+            (0.30, 0.92, 1.05, 0.15)
+        }
         _ => {
             // LIGHT_PANEL: near-white emissive ceiling fixture
             (0.92, 0.95, 1.0, 0.25)
@@ -122,7 +127,7 @@ pub fn build_atlas() -> Atlas {
     for ty in 0..GRID {
         for tx in 0..GRID {
             let mat = ty * GRID + tx;
-            if mat > LIGHT_PANEL {
+            if mat > REACTOR_CORE {
                 continue;
             }
             for y in 0..TILE {
@@ -144,14 +149,14 @@ pub fn build_atlas() -> Atlas {
         let i = (((y % SIZE) * SIZE + (x % SIZE)) * 4) as usize;
         rgba[i] as f32 / 255.0
     };
-    let params_arr: [(f32, f32); 9] = [
+    let params_arr: [(f32, f32); 10] = [
         (0.92, 0.0), (0.45, 0.9), (0.8, 0.0), (0.65, 0.4), (0.6, 0.1),
-        (0.5, 0.85), (0.85, 0.3), (0.15, 0.9), (0.25, 0.0),
+        (0.5, 0.85), (0.85, 0.3), (0.15, 0.9), (0.25, 0.0), (0.3, 0.2),
     ];
     for ty in 0..GRID {
         for tx in 0..GRID {
             let mat = ty * GRID + tx;
-            if mat > LIGHT_PANEL { continue; }
+            if mat > REACTOR_CORE { continue; }
             let (rough, metal) = params_arr[mat as usize];
             for y in 0..TILE {
                 for x in 0..TILE {
