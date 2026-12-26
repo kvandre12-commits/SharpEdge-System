@@ -243,6 +243,11 @@ vc.HANDLERS["blackforge-bench"] = lambda ctx: _h_blackforge(ctx, "bench")
 vc.HANDLERS["blackforge-probe"] = lambda ctx: _h_blackforge(ctx, "probe")
 vc.HANDLERS["blackforge-render"] = lambda ctx: _h_blackforge(ctx, "render")
 vc.HANDLERS["lean-verify"] = _h_lean_verify
+try:
+    from .github_actions_worker import register_handler as _reg_gha
+    _reg_gha()  # GitHub Actions provider kind (capability: github-actions)
+except Exception:
+    pass  # provider optional; local handlers unaffected
 
 
 # ------------------------------------------------------------------ resources
@@ -353,10 +358,95 @@ def run_objective(objective: str, *, workers: int = 1, publish: bool = True,
     return res
 
 
-# ------------------------------------------------------------------ status (cockpit feed)
+# ------------------------------------------------------------------ intelligent execution
+
+def run_objective_graph(objective: str, *, force_keyword: bool = False,
+                        publish: bool = True, timeout: float = 1800.0,
+                        env: dict | None = None) -> dict:
+    """Model-planned DAG execution with agent handoffs + one adaptive round.
+
+    Flow: plan (model chain -> keyword fallback) -> GraphExecutor runs
+    levels through the spool -> nodes consume upstream se:// handles via
+    from_node inputs (continue-each-other's-work over the VSN) -> on
+    failure, ONE replanning round via model_planner.replan -> summary
+    asset. ``env`` (optional dict) receives live progress events; the
+    cockpit feed-writer mirrors them to outputs/ during execution.
+    """
+    from .model_planner import plan_with_model, replan as mp_replan
+    from .task_graph import GraphExecutor
+
+    t0 = time.time()
+    planned = plan_with_model(objective, force_keyword=force_keyword)
+    graph = planned.graph
+    events: list[dict] = []
+
+    def progress(nid: str, result: dict) -> None:
+        evt = {
+            "node": nid, "status": result.get("status"),
+            "summary": (result.get("summary") or result.get("error") or "")[:160],
+            "output_handle": result.get("output_handle"),
+            "worker_id": result.get("worker_id"),
+        }
+        events.append(evt)
+        if env is not None:
+            env["events"] = list(events)
+            env["updated_at"] = time.time()
+
+    executor = GraphExecutor()
+    result = executor.execute(graph, timeout=timeout, on_progress=progress)
+    replanned = False
+
+    # Adaptive round: exactly one, only on failure, via the model chain.
+    failed = {nid: r for nid, r in result.node_results.items() if r.get("status") == "failed"}
+    if failed and graph.replans == 0:
+        repl_graph = mp_replan(objective, graph, failed, result.node_results)
+        if repl_graph is not None and repl_graph.nodes:
+            replanned = True
+            graph2 = repl_graph
+            result2 = executor.execute(graph2, timeout=timeout, on_progress=progress)
+            # Merge: keep first-round successes, overlay replans.
+            merged = dict(result.node_results)
+            merged.update(result2.node_results)
+            result.node_results = merged
+            result.job_ids.update(result2.job_ids)
+            result.graph = graph2
+            result.replanned = True
+
+    summary_handle = None
+    if publish:
+        try:
+            sdir = Path.home() / "tmp" / f"se-graph-{int(t0)}"
+            sdir.mkdir(parents=True, exist_ok=True)
+            (sdir / "objective.json").write_text(json.dumps({
+                "objective": objective, "planner": planned.planner,
+                "graph": result.graph.to_dict(),
+                "statuses": result.statuses(),
+                "node_results": {k: {kk: vv for kk, vv in v.items() if kk != "extra"}
+                                 for k, v in result.node_results.items()},
+                "events": events, "replanned": replanned,
+                "seconds": round(time.time() - t0, 2),
+            }, indent=2))
+            summary_handle = vc._publish_result(sdir, f"graph-{int(t0)}")
+        except Exception:
+            summary_handle = None
+
+    return {
+        "objective": objective, "planner": planned.planner,
+        "planner_detail": planned.detail[:200],
+        "graph": result.graph.to_dict(),
+        "statuses": result.statuses(),
+        "node_results": {k: {"status": v.get("status"), "summary": v.get("summary") or v.get("error", ""),
+                             "output_handle": v.get("output_handle"), "worker_id": v.get("worker_id")}
+                         for k, v in result.node_results.items()},
+        "job_ids": result.job_ids, "ok": result.ok(), "replanned": replanned,
+        "summary_handle": summary_handle, "seconds": round(time.time() - t0, 2),
+        "events": events,
+    }
+
 
 def runtime_status() -> dict:
     """Live fabric snapshot for the cockpit lane (read-only)."""
+
     workers = vc.list_workers(include_stale=True)
     jobs = vc.list_jobs()
     by_status: dict[str, int] = {}

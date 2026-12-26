@@ -198,6 +198,8 @@ def probe_capabilities(worker_id: str | None = None) -> dict:
         caps.append("compile")
     if any(g.get("available") for g in gpus):
         caps.append("gpu-render")
+    if shutil.which("gh"):
+        caps.append("github-actions")  # provider reachable via gh CLI
     try:
         load1 = os.getloadavg()[0]
     except (AttributeError, OSError):
