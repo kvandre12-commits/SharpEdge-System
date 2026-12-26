@@ -71,6 +71,39 @@ jobs:
               print(r.stdout[-2000:], r.stderr[-2000:])
               open("result.txt", "w").write(f"lean rc={r.returncode}\n{r.stdout[-1000:]}")
               sys.exit(r.returncode)
+          elif kind == "blackforge-range":
+              import os
+              start = int(wl.get("start_frame", 0)); count = int(wl.get("count", 30))
+              w_, h_ = int(wl.get("width", 640)), int(wl.get("height", 360))
+              eng = "engines/blackforge"  # committed to this repo 2026-12-26
+              if not os.path.isfile(os.path.join(eng, "Cargo.toml")):
+                  open("result.txt", "w").write("engines/blackforge missing from checkout (workflow must run on a ref that has it)\n")
+                  sys.exit(3)
+              t0 = __import__("time").time()
+              r = subprocess.run(["cargo", "build", "--release"], cwd=eng, capture_output=True, text=True)
+              if r.returncode != 0:
+                  open("result.txt", "w").write(f"cargo build failed\n{r.stderr[-1500:]}")
+                  sys.exit(r.returncode)
+              binp = None
+              for root, _d, files in os.walk(os.path.join(eng, "target", "release")):
+                  for fn in files:
+                      p = os.path.join(root, fn)
+                      if os.access(p, os.X_OK) and not fn.startswith("lib"):
+                          binp = p; break
+                  if binp: break
+              if not binp:
+                  open("result.txt", "w").write("built binary not found\n"); sys.exit(4)
+              os.makedirs("frames", exist_ok=True)
+              r = subprocess.run([binp, "--blackforge", "--start-frame", str(start),
+                                  "--max-frames", str(count), "--width", str(w_),
+                                  "--height", str(h_), "--frames-dir", "frames",
+                                  "--checkpoint", "frames/checkpoint.json"],
+                                 capture_output=True, text=True)
+              wall = __import__("time").time() - t0
+              open("result.txt", "w").write(f"range [{start},{start+count}) rc={r.returncode} wall={wall:.1f}s\n")
+              open("range.json", "w").write(json.dumps({"start_frame": start, "count": count,
+                  "width": w_, "height": h_, "rc": r.returncode, "wall_seconds": round(wall, 1)}))
+              sys.exit(r.returncode)
           else:
               print(f"kind {kind} handled by generic steps; see result.txt")
               open("result.txt", "w").write(f"kind={kind} (hosted runner, see logs)")
@@ -83,4 +116,6 @@ jobs:
           path: |
             result.txt
             spec.json
+            frames/*.png
+            range.json
           if-no-files-found: warn
