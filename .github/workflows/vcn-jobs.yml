@@ -45,6 +45,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwayland-dev libxkbcommon-dev libvulkan-dev mesa-vulkan-drivers pkg-config
+      - name: Cargo cache (turbo: reuse builds across workers)
+        if: steps.spec.outputs.kind == 'blackforge-range' || steps.spec.outputs.kind == 'compile'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engines/blackforge/target
+          key: cargo-bf-${{ runner.os }}-${{ hashFiles('engines/blackforge/Cargo.lock') }}
+          restore-keys: |
+            cargo-bf-${{ runner.os }}-
       - name: Python workload
         if: contains(fromJSON('{"k":1}').k, 1)
         run: |
