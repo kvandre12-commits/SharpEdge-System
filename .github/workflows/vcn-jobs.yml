@@ -40,6 +40,11 @@ jobs:
           echo "$HOME/.elan/bin" >> $GITHUB_PATH
           export PATH="$HOME/.elan/bin:$PATH"
           lean --version
+      - name: System deps for BlackForge build (render kind only)
+        if: steps.spec.outputs.kind == 'blackforge-range'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwayland-dev libxkbcommon-dev libvulkan-dev mesa-vulkan-drivers pkg-config
       - name: Python workload
         if: contains(fromJSON('{"k":1}').k, 1)
         run: |
