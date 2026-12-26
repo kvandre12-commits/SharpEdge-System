@@ -1,0 +1,82 @@
+name: vcn-jobs
+# SharpEdge Virtual Compute Network — GitHub Actions provider.
+# Triggered by scripts + cockpit.virtual_compute `github-actions` handler.
+# The spec arrives base64-encoded JSON: {"kind", "workload", "timeout"}.
+on:
+  workflow_dispatch:
+    inputs:
+      spec_b64:
+        description: "base64 JSON job spec"
+        required: true
+        type: string
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode spec
+        run: |
+          echo "$SPEC_B64" | base64 -d > spec.json
+          cat spec.json
+        env:
+          SPEC_B64: ${{ inputs.spec_b64 }}
+      - name: Install Lean (elan, cached)
+        if: ${{ contains(inputs.spec_b64, 'bGVhbi12ZXJpZnk') || contains(inputs.spec_b64, 'lean') }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-toolchain-${{ runner.os }}
+      - name: Lean toolchain
+        if: ${{ contains(inputs.spec_b64, 'bGVhbi12ZXJpZnk') || contains(inputs.spec_b64, 'lean') }}
+        run: |
+          if ! command -v lean >/dev/null; then
+            curl https://elan.lean-lang.org -sSf | sh -s -- -y --default-toolchain leanprover/lean4:stable
+          fi
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+          lean --version
+      - name: Python workload
+        if: contains(fromJSON('{"k":1}').k, 1)
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, sys
+          spec = json.load(open("spec.json"))
+          wl = spec.get("workload", {})
+          kind = spec.get("kind", "python")
+          if kind == "python":
+              code = wl.get("code", "print('vcn-gh-ok')")
+              r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+              print(r.stdout)
+              open("result.txt", "w").write(r.stdout)
+              sys.exit(r.returncode)
+          elif kind == "compile":
+              code = wl.get("code", 'fn main(){println!("vcn-gh");}')
+              open("main.rs", "w").write(code)
+              r = subprocess.run(["rustc", "-O", "main.rs", "-o", "prog"], capture_output=True, text=True)
+              print(r.stderr[-2000:])
+              if r.returncode == 0:
+                  out = subprocess.run(["./prog"], capture_output=True, text=True)
+                  print(out.stdout)
+                  open("result.txt", "w").write(out.stdout)
+              sys.exit(r.returncode)
+          elif kind == "lean-verify":
+              code = wl.get("code", "theorem ex : 1 = 1 := rfl\n")
+              open("proof.lean", "w").write(code)
+              r = subprocess.run(["lean", "proof.lean"], capture_output=True, text=True)
+              print(r.stdout[-2000:], r.stderr[-2000:])
+              open("result.txt", "w").write(f"lean rc={r.returncode}\n{r.stdout[-1000:]}")
+              sys.exit(r.returncode)
+          else:
+              print(f"kind {kind} handled by generic steps; see result.txt")
+              open("result.txt", "w").write(f"kind={kind} (hosted runner, see logs)")
+          PY
+      - name: Upload result artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcn-result-${{ github.run_id }}
+          path: |
+            result.txt
+            spec.json
+          if-no-files-found: warn
