@@ -97,7 +97,10 @@ def _h_github_actions(ctx) -> tuple[str, dict]:
     meta = {"run_id": run_id, "url": state.get("url") or run.get("url"),
             "conclusion": state.get("conclusion"), "workflow": WORKFLOW}
     if state.get("conclusion") == "success":
-        dl = _gh("run", "download", run_id, "--dir", str(ctx.out / "gh-artifacts"))
+        # --name is REQUIRED: bare `gh run download` wedges on prompt when
+        # a run has artifacts (observed live: no socket, no files, minutes).
+        dl = _gh("run", "download", run_id, "--name", f"vcn-result-{run_id}",
+                 "--dir", str(ctx.out / "gh-artifacts"), timeout=3600)
         meta["artifact_download_rc"] = dl.returncode
         summary = f"github-actions run {run_id} success -> {meta['url']}"
     else:
