@@ -34,6 +34,7 @@ def live_snapshot(events: list[dict] | None = None) -> dict:
         jobs.append({
             "job_id": j["job_id"], "kind": j.get("kind"), "title": j.get("title"),
             "status": j["status"],
+            "verified": r.get("verified"),  # True/False/None — completion != proof
             "summary": (r.get("summary") or r.get("error") or "")[:140],
             "worker_id": r.get("worker_id"),
             "output_handle": r.get("output_handle"),
@@ -64,7 +65,9 @@ def refresh_live_feed(events: list[dict] | None = None) -> dict:
 
     job_rows = "".join(
         f"<tr><td>{_esc(j['job_id'])}</td><td>{_esc(j['kind'])}</td>"
-        f"<td><b>{_esc(j['status'])}</b></td><td>{_esc(j['summary'])}</td>"
+        f"<td><b>{_esc(j['status'])}</b></td>"
+        f"<td>{'VERIFIED' if j.get('verified') is True else ('NOT VERIFIED' if j.get('verified') is False else '—')}</td>"
+        f"<td>{_esc(j['summary'])}</td>"
         f"<td>{_esc(j['output_handle'] or j['claimed_by'] or '—')}</td></tr>"
         for j in snap["jobs_detail"])
     asset_rows = "".join(

@@ -715,6 +715,12 @@ class LocalWorker:
                 "workdir": str(workdir) if not output_handle else None,
                 "finished_at": _now(), "seconds": round(_now() - started, 2),
             }
+            # Completion != verification: verdict-bearing kinds carry an
+            # explicit verified flag; never read "done" as "proven".
+            if job["kind"] in ("math-verify", "lean-verify"):
+                result["verified"] = bool(extra.get("verdict"))
+            else:
+                result["verified"] = None  # execution-only kind
             if output_handle:
                 shutil.rmtree(workdir, ignore_errors=True)
         except Exception as e:  # worker must survive bad jobs; record, move on
