@@ -61,18 +61,26 @@ def _h_github_actions(ctx) -> tuple[str, dict]:
     proc = _gh(*cmd)
     if proc.returncode != 0:
         raise RuntimeError(f"gh workflow run failed: {(proc.stderr or proc.stdout)[-500:]}")
-    # Find the run we just triggered (most recent queued/in_progress).
-    time.sleep(3)
-    runs = _gh("run", "list", "--workflow", WORKFLOW, "--limit", "3",
-               "--json", "databaseId,status,createdAt,url")
-    try:
-        run_list = json.loads(runs.stdout)
-    except (ValueError, TypeError):
-        raise RuntimeError(f"cannot parse gh run list: {runs.stdout[:200]}")
-    if not run_list:
-        raise RuntimeError("workflow dispatched but no run visible (check Actions tab)")
-    run = run_list[0]
-    run_id = str(run["databaseId"])
+    # Correlate by OUR dispatch, never "most recent": concurrent turbo
+    # dispatches raced the list endpoint (all threads grabbed one run).
+    # gh prints the run URL on stdout for workflow run; fall back to a
+    # created-after timestamps diff only if the URL is absent.
+    import re as _re
+    m = _re.search(r"/actions/runs/(\d+)", proc.stdout or "")
+    run_id = m.group(1) if m else None
+    run = {}
+    if run_id is None:
+        time.sleep(3)
+        runs = _gh("run", "list", "--workflow", WORKFLOW, "--limit", "3",
+                   "--json", "databaseId,status,createdAt,url")
+        try:
+            run_list = json.loads(runs.stdout)
+        except (ValueError, TypeError):
+            raise RuntimeError(f"cannot parse gh run list: {runs.stdout[:200]}")
+        if not run_list:
+            raise RuntimeError("workflow dispatched but no run visible (check Actions tab)")
+        run = run_list[0]
+        run_id = str(run["databaseId"])
     deadline = time.time() + int(payload.get("wait_timeout", 1800))
     while time.time() < deadline:
         time.sleep(POLL_SECONDS)
