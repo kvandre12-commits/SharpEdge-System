@@ -41,12 +41,12 @@ jobs:
           export PATH="$HOME/.elan/bin:$PATH"
           lean --version
       - name: System deps for BlackForge build (render kind only)
-        if: steps.spec.outputs.kind == 'blackforge-range'
+        if: steps.spec.outputs.kind == 'blackforge-range' || steps.spec.outputs.kind == 'titan-range'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwayland-dev libxkbcommon-dev libvulkan-dev mesa-vulkan-drivers pkg-config
       - name: "Cargo cache (turbo reuse across workers)"
-        if: steps.spec.outputs.kind == 'blackforge-range' || steps.spec.outputs.kind == 'compile'
+        if: steps.spec.outputs.kind == 'blackforge-range' || steps.spec.outputs.kind == 'compile' || steps.spec.outputs.kind == 'titan-range'
         uses: actions/cache@v4
         with:
           path: |
@@ -87,7 +87,7 @@ jobs:
               print(r.stdout[-2000:], r.stderr[-2000:])
               open("result.txt", "w").write(f"lean rc={r.returncode}\n{r.stdout[-1000:]}")
               sys.exit(r.returncode)
-          elif kind == "blackforge-range":
+          elif kind in ("blackforge-range", "titan-range"):
               import os
               start = int(wl.get("start_frame", 0)); count = int(wl.get("count", 30))
               w_, h_ = int(wl.get("width", 640)), int(wl.get("height", 360))
@@ -95,6 +95,7 @@ jobs:
               if not os.path.isfile(os.path.join(eng, "Cargo.toml")):
                   open("result.txt", "w").write("engines/blackforge missing from checkout (workflow must run on a ref that has it)\n")
                   sys.exit(3)
+              mode_flag = "--titan" if kind == "titan-range" else "--blackforge"
               t0 = __import__("time").time()
               r = subprocess.run(["cargo", "build", "--release"], cwd=eng, capture_output=True, text=True)
               if r.returncode != 0:
@@ -110,7 +111,7 @@ jobs:
               if not binp:
                   open("result.txt", "w").write("built binary not found\n"); sys.exit(4)
               os.makedirs("frames", exist_ok=True)
-              r = subprocess.run([binp, "--blackforge", "--start-frame", str(start),
+              r = subprocess.run([binp, mode_flag, "--start-frame", str(start),
                                   "--max-frames", str(count), "--width", str(w_),
                                   "--height", str(h_), "--frames-dir", "frames",
                                   "--checkpoint", "frames/checkpoint.json"],

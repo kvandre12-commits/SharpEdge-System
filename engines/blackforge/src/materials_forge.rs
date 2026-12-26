@@ -552,7 +552,7 @@ pub fn forge_lamp_head() -> ForgeMaterial {
         roughness: 0.40,
         metalness: 0.95,
         emissive: Vec3::new(1.0, 0.9, 0.6), // warm glow base
-        emissive_intensity: 3.0,
+        emissive_intensity: 1.1, // Art Director: lamps support, never star
         ao_strength: 1.0,
         normal_strength: 1.0,
         flags: MaterialFlags::default(),
@@ -605,6 +605,7 @@ pub fn material_atlas() -> Vec<ForgeMaterial> {
         forge_lamp_head(),
         forge_strip_light(),
         forge_dawn_sky(),
+        forge_reactor_core(), // index 14 = REACTOR_CORE
     ]
 }
 
@@ -612,3 +613,18 @@ pub fn material_atlas() -> Vec<ForgeMaterial> {
 // End of materials_forge.rs
 // ============================================================
 
+
+/// THE HEART material (Art Director): shaped cyan emissive for the reactor
+/// core/cells. LIGHT_PANEL white clipped at 1.0 — this owns the hue.
+pub fn forge_reactor_core() -> ForgeMaterial {
+    ForgeMaterial {
+        base_color: Vec3::new(0.05, 0.10, 0.12),
+        roughness: 0.35,
+        metalness: 0.2,
+        emissive: Vec3::new(0.30, 0.90, 1.10),
+        emissive_intensity: 1.7, // shaped cyan, below clip
+        ao_strength: 0.6,
+        normal_strength: 0.8,
+        flags: MaterialFlags::default(),
+    }
+}

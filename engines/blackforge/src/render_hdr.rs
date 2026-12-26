@@ -147,7 +147,7 @@ impl Default for HdrSettings {
             hemi_ground: [0.24, 0.22, 0.20],
             env_intensity: 0.55,
             env_max_lod: 4.0, // refined from the uploaded mip count in new()
-            emissive_boost: 4.5,
+            emissive_boost: 1.6, // Art Director: fixtures dim, reactor owns bloom
             fog_density: 0.012,
             shadow_radius_texels: 1.5,
             shadow_normal_bias_m: 0.03,

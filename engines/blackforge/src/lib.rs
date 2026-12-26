@@ -38,4 +38,6 @@ pub mod scene_load;
 pub mod scene_manifest;
 pub mod shaders;
 pub mod shaders_hdr;
+pub mod titan;
+pub mod titan_camera;
 pub mod warehouse;

@@ -23,6 +23,8 @@ use crate::forge_world::{build_forge, door_meshes, forge_machinery_meshes};
 use crate::render::{warehouse_vertices, PointLight, Vtx};
 use crate::render_hdr::{ParticleInst, RendererHdr, SpotLight, HdrSettings, ConeSettings};
 use crate::scene;
+use crate::titan::{cradle_meshes, titan_meshes};
+use crate::titan_camera::{titan_pose_at, titan_shot_at, TITAN_DT, TITAN_FRAMES};
 use crate::warehouse::{box_index_ranges, tessellate, BoxMesh};
 
 pub const BF_FPS: usize = 60;
@@ -355,4 +357,218 @@ pub fn peak_rss_kb() -> u64 {
         }
     }
     0
+}
+
+// ---- THE TITAN PROTOCOL range renderer (additive; reuses everything) -------
+// Same static shell + HDR pipeline; dynamic content swaps to Titan pose
+// meshes + cradle, lighting follows the four-act story, particles gain
+// welding sparks near the Titan. Time base: TITAN_DT (1/30) — frame f is
+// at t = f * TITAN_DT; output name stays global frame_{f:06}.png.
+
+fn spark_instances(t: f32, intensity: f32) -> Vec<ParticleInst> {
+    // Deterministic welding bursts at Titan joints (shoulder/elbow/hip).
+    let anchors = [
+        Vec3::new(6.0, 9.8, -2.05), Vec3::new(6.0, 9.8, 2.05),
+        Vec3::new(6.0, 6.4, -0.95), Vec3::new(6.0, 6.4, 0.95),
+        Vec3::new(6.0, 8.6, 0.0),
+    ];
+    let mut v = Vec::with_capacity(600);
+    for i in 0..600u32 {
+        let h = |n: u32| -> f32 {
+            let mut x = n.wrapping_mul(0x85EBCA6B).wrapping_add(0x27D4EB2F);
+            x ^= x >> 13; x = x.wrapping_mul(0xC2B2AE35); x ^= x >> 16;
+            (x as f32) / 4294967296.0
+        };
+        let a = anchors[(i % 5) as usize];
+        let cyc = (i / 5) as f32;
+        let ph = (t * 3.0 + h(i * 7 + 1) * 6.28) % 6.2831855;
+        let r = 0.3 + 1.3 * h(i * 7 + 2);
+        let fall = ((t + h(i * 7 + 3) * 2.0) % 1.4) / 1.4; // 0..1 life
+        let pos = Vec3::new(
+            a.x + ph.cos() * r * 0.6,
+            a.y - fall * 2.2 + h(i * 7 + 4) * 0.8,
+            a.z + ph.sin() * r * 0.6,
+        );
+        let flick = 0.6 + 0.4 * ((t * 23.0 + cyc) % 1.0);
+        v.push(ParticleInst {
+            pos_size: [pos.x, pos.y, pos.z, 0.03 + 0.03 * h(i * 7 + 5)],
+            color_alpha: [1.0, 0.62 + 0.25 * h(i * 7 + 6), 0.25, intensity * flick * (1.0 - fall)],
+            misc: [h(i * 7 + 7) * 6.283, 1.4, 0.0, 0.0],
+        });
+    }
+    v
+}
+
+pub fn run_titan_range(
+    frames_dir: &Path,
+    checkpoint_path: &Path,
+    start_frame: usize,
+    count: usize,
+    width: u32,
+    height: u32,
+) -> Result<ForgeStats, String> {
+    let max_frames = start_frame + count;
+    let t_all = Instant::now();
+    std::fs::create_dir_all(frames_dir).map_err(|e| format!("frames dir: {e}"))?;
+    let atlas = atlas::build_atlas();
+    let mut renderer = pollster::block_on(RendererHdr::new(&atlas, &[], width, height))
+        .map_err(|e| format!("hdr init: {e}"))?;
+    renderer.settings = HdrSettings {
+        env_intensity: 0.22,
+        bloom_threshold: 1.02,
+        bloom_strength: 0.55,
+        ssao_strength: 0.65,
+        saturation: 1.04,
+        vignette: 0.34,
+        ..HdrSettings::default()
+    };
+    let (adapter_info, backend, is_software) = {
+        let c = renderer.capabilities();
+        (c.summary(), c.backend.clone(), c.is_software)
+    };
+    renderer.set_particles(&dust_instances(0, 0.6));
+    let (cone_v, cone_i) = door_shaft_geometry();
+    renderer.set_cone(&cone_v, &cone_i, ConeSettings {
+        axis: Vec3::new(-0.82, -0.38, 0.0), height_m: 22.0, intensity: 0.0,
+        noise_scale: 0.06, falloff_pow: 1.6, color: [1.0, 0.88, 0.72],
+    });
+    renderer.particle_alpha = 1.0;
+    let static_boxes = build_forge().boxes;
+    let (s_pos, s_nor, s_uv, s_idx) = tessellate(&static_boxes);
+    let static_verts = warehouse_vertices(&s_pos, &s_nor, &s_uv);
+    let static_vcount = static_verts.len() as u32;
+    let static_shadow = shadow_subset(&static_boxes, &s_idx);
+    let light_dir = Vec3::new(0.80, 0.48, 0.12).normalize();
+    let aspect = width as f32 / height as f32;
+    let mut rendered = 0usize;
+    let mut skipped = 0usize;
+    let mut completed = 0usize;
+    let mut ms_sum = 0.0f64;
+    let t_render = Instant::now();
+    for f in start_frame..max_frames {
+        let out_path = frames_dir.join(format!("frame_{f:06}.png"));
+        if out_path.exists() {
+            skipped += 1;
+            completed += 1;
+            continue;
+        }
+        let t = f as f32 * TITAN_DT;
+        let shot = titan_shot_at(t);
+        let pose = titan_pose_at(t);
+        let mut dyn_boxes = door_meshes(shot.door01);
+        dyn_boxes.extend(forge_machinery_meshes(0.0, 0.0, 0.0, 4.3)); // parked-via-pose below
+        dyn_boxes = dyn_boxes[22..].to_vec(); // drop parked machinery; Titan owns the bay
+        dyn_boxes.extend(cradle_meshes(&pose));
+        dyn_boxes.extend(titan_meshes(&pose));
+        let (d_pos, d_nor, d_uv, mut d_idx) = tessellate(&dyn_boxes);
+        let d_verts = warehouse_vertices(&d_pos, &d_nor, &d_uv);
+        let mut verts = static_verts.clone();
+        verts.extend_from_slice(&d_verts);
+        let mut idx = s_idx.clone();
+        idx.extend(d_idx.iter().map(|i| i + static_vcount));
+        let dyn_shadow = shadow_subset(&dyn_boxes, &d_idx);
+        let mut shadow_idx = static_shadow.clone();
+        shadow_idx.extend(dyn_shadow.iter().map(|i| i + static_vcount));
+        let _ = &mut d_idx;
+
+        // Act lighting: heartbeat crimson -> amber welding -> reactor white-blue.
+        let work = shot.amber01;
+        let mut points: Vec<PointLight> = vec![
+            PointLight { pos: Vec3::new(-36.0, 9.5, -11.0), range: 26.0, color: [1.0, 0.93, 0.82], intensity: 0.8 * work },
+            PointLight { pos: Vec3::new(-12.0, 10.5, 0.0), range: 30.0, color: [0.85, 0.92, 1.0], intensity: 0.65 * work },
+            PointLight { pos: Vec3::new(14.0, 10.5, 0.0), range: 30.0, color: [0.85, 0.92, 1.0], intensity: 0.65 * work },
+            PointLight { pos: Vec3::new(38.0, 9.5, 0.0), range: 26.0, color: [1.0, 0.95, 0.88], intensity: 0.55 * work + 1.2 * shot.dawn01 },
+            PointLight { pos: Vec3::new(-50.0, 6.0, 8.0), range: 22.0, color: [1.0, 0.22, 0.10], intensity: 3.4 * shot.emergency_on },
+            PointLight { pos: Vec3::new(-1.0, 9.5, -7.5), range: 26.0, color: [1.0, 0.20, 0.08], intensity: 3.0 * shot.emergency_on },
+            PointLight { pos: Vec3::new(13.0, 9.0, 7.5), range: 24.0, color: [1.0, 0.20, 0.08], intensity: 2.6 * shot.emergency_on },
+            PointLight { pos: Vec3::new(8.0, 9.5, -5.0), range: 24.0, color: [1.0, 0.62, 0.32], intensity: 2.4 * work },
+            // Reactor core light: the storytelling key light. Cyan-white,
+            // intensity locked to reactor01 with heartbeat pulse baked in.
+            PointLight { pos: Vec3::new(8.7, 6.3, 0.7), range: 28.0, color: [0.55, 0.85, 1.0], intensity: 13.0 * shot.reactor01 },
+            PointLight { pos: Vec3::new(6.0, 11.0, 3.5), range: 18.0, color: [1.0, 0.72, 0.42], intensity: 2.4 * shot.spark01 },
+        ];
+        let spots: Vec<SpotLight> = vec![
+            SpotLight::new(Vec3::new(-3.0, 11.2, -4.0), Vec3::new(6.0, 7.0, 0.0), 42.0, 40.0, [0.78, 0.87, 1.0], 2600.0 * (0.10 + 0.90 * pose.awaken01)),
+            SpotLight::new(Vec3::new(58.0, 8.5, 0.0), Vec3::new(-0.9, -0.35, 0.0), 30.0, 60.0, [1.0, 0.85, 0.65], 2600.0 * shot.dawn01 * shot.door01),
+        ];
+        renderer.set_lights(&points, &spots);
+        renderer.settings.exposure = shot.exposure;
+        renderer.settings.fog_density = shot.fog_density;
+        renderer.settings.env_intensity = 0.06 + 0.3 * shot.dawn01 + 0.18 * pose.reactor01;
+        renderer.settings.hemi_sky = [0.42 + 0.5 * shot.dawn01, 0.44 + 0.28 * shot.dawn01, 0.48 - 0.15 * shot.dawn01];
+        renderer.settings.bloom_strength = 0.35 + 0.45 * pose.reactor01 + 0.25 * shot.emergency_on;
+        renderer.set_cone(&cone_v, &cone_i, ConeSettings {
+            axis: Vec3::new(-0.82, -0.38, 0.0), height_m: 22.0,
+            intensity: 0.6 * shot.dawn01 * shot.door01 + 0.12 * shot.emergency_on,
+            noise_scale: 0.06, falloff_pow: 1.6, color: [1.0, 0.88, 0.72],
+        });
+        // Particles: dust field + welding sparks (spark lane replaces dust
+        // when burning: renderer alpha shared, instance colors carry hue).
+        if shot.spark01 > 0.02 {
+            let mut insts = dust_instances(f, shot.dust_density * 0.5);
+            insts.extend(spark_instances(t, shot.spark01));
+            renderer.set_particles(&insts);
+        } else {
+            renderer.set_particles(&dust_instances(f, shot.dust_density));
+        }
+        renderer.particle_alpha = 0.3 + 0.7 * shot.dust_density;
+
+        let dir = (shot.look - shot.eye).normalize();
+        let pitch = dir.y.clamp(-1.0, 1.0).asin();
+        let yaw = (-dir.x).atan2(-dir.z);
+        let mut cam = crate::character::PlayerState::new(shot.eye - Vec3::Y * 0.72);
+        cam.yaw = yaw;
+        cam.pitch = pitch;
+        let vp = scene::view_proj(shot.eye, &cam, aspect);
+        let frame = renderer
+            .render_frame(&verts, &idx, &shadow_idx, &[], vp, light_dir, shot.eye, t, jitter_uv(f))
+            .map_err(|e| format!("render frame {f}: {e}"))?;
+        ms_sum += frame.frame_ms;
+        let tmp_path = frames_dir.join(format!("frame_{f:06}.png.tmp"));
+        std::fs::write(&tmp_path, &frame.png_bytes).map_err(|e| format!("write frame {f}: {e}"))?;
+        std::fs::rename(&tmp_path, &out_path).map_err(|e| format!("rename frame {f}: {e}"))?;
+        rendered += 1;
+        completed += 1;
+        if f % 30 == 0 || f + 1 == max_frames {
+            eprintln!("titan frame {f} t={:.1}s exp={:.2} reactor={:.2} emg={:.2} amber={:.2} rend={} skip={}",
+                      t, shot.exposure, shot.reactor01, shot.emergency_on, shot.amber01, rendered, skipped);
+        }
+        if completed % 20 == 0 || f + 1 == max_frames {
+            write_checkpoint(checkpoint_path, &serde_json::json!({
+                "mode": "titan", "fps": TITAN_FRAMES / 75, "dt_secs": TITAN_DT,
+                "target_frames": max_frames, "start_frame": start_frame,
+                "completed_frames": completed, "last_frame_index": f,
+                "rendered_this_run": rendered, "skipped_existing": skipped,
+                "width": width, "height": height,
+                "adapter": adapter_info, "backend": backend, "is_software": is_software,
+                "mean_frame_ms_this_run": if rendered > 0 { ms_sum / rendered as f64 } else { 0.0 },
+                "complete": completed >= max_frames,
+            }));
+        }
+    }
+    let render_secs = t_render.elapsed().as_secs_f64();
+    write_checkpoint(checkpoint_path, &serde_json::json!({
+        "mode": "titan", "fps": 30, "dt_secs": TITAN_DT,
+        "target_frames": max_frames, "start_frame": start_frame,
+        "completed_frames": completed, "rendered_this_run": rendered,
+        "skipped_existing": skipped, "render_fps_this_run": if render_secs > 0.0 { rendered as f64 / render_secs } else { 0.0 },
+        "width": width, "height": height, "adapter": adapter_info,
+        "backend": backend, "is_software": is_software,
+        "mean_frame_ms_this_run": if rendered > 0 { ms_sum / rendered as f64 } else { 0.0 },
+        "complete": completed >= max_frames,
+        "wall_clock_secs_total": t_all.elapsed().as_secs_f64(),
+    }));
+    Ok(ForgeStats {
+        frames_rendered_this_run: rendered,
+        frames_skipped_existing: skipped,
+        frames_completed_total: completed,
+        render_secs,
+        adapter_info,
+        backend,
+        is_software,
+        width,
+        height,
+        checkpoint_path: checkpoint_path.to_path_buf(),
+        mean_frame_ms: if rendered > 0 { ms_sum / rendered as f64 } else { 0.0 },
+    })
 }
