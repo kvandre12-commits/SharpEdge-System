@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "name": "spy-2026-12-27",
+  "frozen_at": "2026-12-27T01:55:58Z",
+  "source_db": "/data/data/com.termux/files/home/SharpEdge-System/data/spy_truth.db",
+  "source_db_sha256_at_freeze": "d8345db35e9a1340b56aa574251ff2ca929bb5018ea9c6e432baefc168594a9c",
+  "tables": {
+    "spy_daily": {
+      "rows": 595,
+      "rows_by_split": {
+        "train": 357,
+        "validation": 107,
+        "holdout": 109,
+        "embargo": 22
+      },
+      "splits": {
+        "train": {
+          "sessions": 357,
+          "first": "2024-01-31",
+          "last": "2025-07-03"
+        },
+        "embargo1": {
+          "sessions": 11,
+          "first": "2025-07-07",
+          "last": "2025-07-21"
+        },
+        "validation": {
+          "sessions": 107,
+          "first": "2025-07-22",
+          "last": "2025-12-19"
+        },
+        "embargo2": {
+          "sessions": 11,
+          "first": "2025-12-22",
+          "last": "2026-01-07"
+        },
+        "holdout": {
+          "sessions": 109,
+          "first": "2026-01-08",
+          "last": "2026-06-15"
+        }
+      },
+      "payload_sha256": "29be2223fd59beb45eef36fdc539bf8fe706228e4cedf9702727924a190a68c4",
+      "columns": [
+        "date",
+        "symbol",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+      ]
+    },
+    "spy_15m": {
+      "rows": 10972,
+      "rows_by_split": {
+        "train": 6294,
+        "validation": 2103,
+        "holdout": 2106,
+        "embargo": 469
+      },
+      "splits": {
+        "train": {
+          "sessions": 217,
+          "first": "2025-01-02",
+          "last": "2025-11-13"
+        },
+        "embargo1": {
+          "sessions": 7,
+          "first": "2025-11-14",
+          "last": "2025-11-24"
+        },
+        "validation": {
+          "sessions": 65,
+          "first": "2025-11-25",
+          "last": "2026-03-02"
+        },
+        "embargo2": {
+          "sessions": 7,
+          "first": "2026-03-03",
+          "last": "2026-03-11"
+        },
+        "holdout": {
+          "sessions": 66,
+          "first": "2026-03-12",
+          "last": "2026-06-15"
+        }
+      },
+      "payload_sha256": "75d9ab4b6d7d9dc6377d11146afc82649b6fddb6fd0cf7fd7e56e11589c59f27",
+      "columns": [
+        "ts",
+        "session_date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+      ],
+      "bars_per_day_histogram": {
+        "18": 1,
+        "19": 2,
+        "26": 21,
+        "27": 37,
+        "28": 41,
+        "29": 52,
+        "30": 36,
+        "31": 47,
+        "32": 36,
+        "33": 33,
+        "34": 29,
+        "35": 21,
+        "36": 6
+      }
+    },
+    "spy_options_snap": {
+      "rows": 14166,
+      "rows_by_split": {
+        "train": 8700,
+        "validation": 2500,
+        "holdout": 2766,
+        "embargo": 200
+      },
+      "splits": {
+        "train": {
+          "sessions": 47,
+          "first": "2026-02-04",
+          "last": "2026-04-06"
+        },
+        "embargo1": {
+          "sessions": 1,
+          "first": "2026-04-07",
+          "last": "2026-04-07"
+        },
+        "validation": {
+          "sessions": 14,
+          "first": "2026-04-08",
+          "last": "2026-04-27"
+        },
+        "embargo2": {
+          "sessions": 1,
+          "first": "2026-04-28",
+          "last": "2026-04-28"
+        },
+        "holdout": {
+          "sessions": 16,
+          "first": "2026-04-29",
+          "last": "2026-05-21"
+        }
+      },
+      "payload_sha256": "34e03619f28d518d580322998e8a1602c89647c6b01398716a8fd163e15b6e10",
+      "columns": [
+        "snapshot_ts",
+        "session_date",
+        "underlying",
+        "expiry_date",
+        "dte",
+        "strike",
+        "call_oi",
+        "put_oi",
+        "call_volume",
+        "put_volume",
+        "call_gamma",
+        "put_gamma"
+      ]
+    }
+  },
+  "split_fractions": [
+    0.6,
+    0.02,
+    0.18,
+    0.02,
+    0.18
+  ],
+  "splits": {
+    "train": {
+      "sessions": 361,
+      "first": "2024-01-31",
+      "last": "2025-07-10"
+    },
+    "embargo1": {
+      "sessions": 12,
+      "first": "2025-07-11",
+      "last": "2025-07-28"
+    },
+    "validation": {
+      "sessions": 108,
+      "first": "2025-07-29",
+      "last": "2025-12-30"
+    },
+    "embargo2": {
+      "sessions": 12,
+      "first": "2025-12-31",
+      "last": "2026-01-16"
+    },
+    "holdout": {
+      "sessions": 110,
+      "first": "2026-01-20",
+      "last": "2026-06-15"
+    }
+  },
+  "split_basis": "per-table session lists (global universe recorded only); payload split tags follow the table's own splits",
+  "notes": [
+    "splits are by session date; embargo sessions dropped from train/val/holdout payloads' split tags (kept tagged 'embargo')",
+    "options snapshots: OI/volume/gamma only, NO quotes in source",
+    "15m bars/day varies in source; histogram recorded in manifest"
+  ],
+  "access_log": [],
+  "dataset_sha256": "5289537286e1171d266394f7b024ae2c0aa1d61307d84f956afc171b99ae5682"
+}
