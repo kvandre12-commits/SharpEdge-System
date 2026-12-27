@@ -137,3 +137,73 @@ def test_canonical_hash_ignores_placement_metadata():
     import json as _j
     c = _j.loads(_j.dumps(a)); c["result"]["sum"] += 1.0
     assert canonical_sha256(a) != canonical_sha256(c)
+
+
+def test_walk_forward_shards_cover_disjoint_windows():
+    # REGRESSION (RED first, 2026-12-27): build_plan copied params verbatim,
+    # so every shard ran start_window=0 and the suite's "200 windows" were
+    # windows 0-49 generated 4x. Windows across shards must be disjoint and
+    # contiguous; one shard's windows must equal the same global windows
+    # computed in a single-shard plan (queue order preserved after split).
+    params = {"bars": 300, "train_end": 200, "vol_bps": 12.0, "S0": 100.0,
+              "cost_bps": 2.0, "slippage_bps": 1.0,
+              "grid": [{"fast": 5, "slow": 20}, {"fast": 10, "slow": 50}],
+              "start_window": 0}
+    specs = build_plan("walk_forward", 20, params, 4)
+    shards = [run_shard(s) for s in specs]
+    wins = [w["window"] for sh in shards for w in sh["result"]["windows"]]
+    assert wins == list(range(20))
+    whole = run_shard(spec("walk_forward", 20, params))
+    flat = [w for sh in shards for w in sh["result"]["windows"]]
+    assert flat == whole["result"]["windows"]
+
+
+def test_build_plan_rows_sliced_per_shard():
+    # Options-style params carry a per-row payload: shard i must receive
+    # exactly structures slice i (rows re-sliced, units = slice length),
+    # never the full list (kernel raises on mismatch -- the loud failure
+    # is correct; the planner must stop producing it).
+    params = {"S": 100.0, "r": 0.04,
+              "rows": [{"K": float(k), "T": 0.25, "sigma": 0.2}
+                       for k in range(80, 92)]}
+    specs = build_plan("options", 12, params, 3)
+    assert [s["units"] for s in specs] == [4, 4, 4]
+    got = [[r["K"] for r in s["params"]["rows"]] for s in specs]
+    assert got == [[80.0, 81.0, 82.0, 83.0], [84.0, 85.0, 86.0, 87.0],
+                   [88.0, 89.0, 90.0, 91.0]]
+    for s in specs:
+        agg = aggregate("options", [run_shard(s)])
+        assert agg["count"] == s["units"]
+
+
+def test_stage_specs_preserves_per_shard_params():
+    # run_distributed reslices specs by worker speed; it must preserve
+    # per-shard params (rows slice, start_window) instead of rebuilding
+    # every shard from specs[0]. Reslicing reproduces the original rows
+    # in order with zero overlap.
+    from cockpit.quant_forge import stage_specs
+    base = {"workload": "options", "shard_count": 3, "master_seed": SEED,
+            "params": {"S": 100.0, "r": 0.04,
+                       "rows": [{"K": float(80 + i), "T": 0.25, "sigma": 0.2}
+                                for i in range(12)]}}
+    specs = [{"workload": "options", "shard_index": i, "shard_count": 3,
+              "units": 4, "master_seed": SEED,
+              "params": {**base["params"],
+                         "rows": base["params"]["rows"][4 * i:4 * i + 4]}}
+             for i in range(3)]
+    staged = stage_specs(specs, [3, 3, 6])  # 3 slots, different split
+    assert [s["units"] for s in staged] == [3, 3, 6]
+    rows = [r for s in staged for r in s["params"]["rows"]]
+    assert [r["K"] for r in rows] == [float(80 + i) for i in range(12)]
+    assert [s["shard_index"] for s in staged] == [0, 1, 2]
+    assert all(s["shard_count"] == 3 for s in staged)
+
+
+def test_onetail_p_helper_is_exact():
+    # The suite's multiple-testing family must use REAL tail probabilities,
+    # not the previous placeholders (0.04 / 0.25 / 0.6 literals). z=0 -> 0.5
+    # (one-tail P(Z>0)); z=1.96 -> ~0.025; monotone decreasing in z.
+    from cockpit.quant_forge import onetail_p
+    assert onetail_p(0.0) == pytest.approx(0.5)
+    assert onetail_p(1.959964) == pytest.approx(0.025, abs=1e-4)
+    assert onetail_p(-3.0) > onetail_p(-1.0) > onetail_p(0.5)  # smaller z -> larger p
