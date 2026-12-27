@@ -5,3 +5,8 @@ requests
 # Optional: Alexandria contact-sheet rendering (visual tooling only;
 # lake/federation paths never import it)
 Pillow
+
+# QF5 testimony semantics: PDF text extraction for primary-evidence
+# adjudication (cockpit/qf5/testimony_semantics.py). Required at
+# runtime, not test-only: without it the GATE-02 module cannot load.
+pypdf>=4.0
