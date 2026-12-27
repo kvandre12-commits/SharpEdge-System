@@ -204,6 +204,25 @@
     "options snapshots: OI/volume/gamma only, NO quotes in source",
     "15m bars/day varies in source; histogram recorded in manifest"
   ],
-  "access_log": [],
+  "access_log": [
+    {
+      "at": "2026-12-27T02:01:16Z",
+      "table": "spy_daily",
+      "why": "QF-II final holdout eval: daily (params frozen)",
+      "rows": 109
+    },
+    {
+      "at": "2026-12-27T02:01:16Z",
+      "table": "spy_15m",
+      "why": "QF-II final holdout eval: 15m VWAP (params frozen)",
+      "rows": 2106
+    },
+    {
+      "at": "2026-12-27T02:01:16Z",
+      "table": "spy_options_snap",
+      "why": "QF-II final holdout eval: options GEX (params frozen)",
+      "rows": 2766
+    }
+  ],
   "dataset_sha256": "5289537286e1171d266394f7b024ae2c0aa1d61307d84f956afc171b99ae5682"
 }
