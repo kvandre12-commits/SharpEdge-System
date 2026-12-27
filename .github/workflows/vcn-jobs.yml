@@ -56,6 +56,11 @@ jobs:
           key: cargo-bf-${{ runner.os }}-${{ hashFiles('engines/blackforge/Cargo.lock') }}
           restore-keys: |
             cargo-bf-${{ runner.os }}-
+      - name: NumPy for quant shards (pinned; kernel records its version)
+        if: steps.spec.outputs.kind == 'quant-shard'
+        run: |
+          python3 -m pip install --quiet numpy==2.4.4 || python3 -m pip install --quiet numpy
+          python3 -c "import numpy; print('numpy', numpy.__version__)"
       - name: Python workload
         if: true  # always run the workload step (kind dispatch happens in-script)
         run: |
@@ -87,6 +92,21 @@ jobs:
               print(r.stdout[-2000:], r.stderr[-2000:])
               open("result.txt", "w").write(f"lean rc={r.returncode}\n{r.stdout[-1000:]}")
               sys.exit(r.returncode)
+          elif kind == "quant-shard":
+              # QUANT FORGE: workload IS the shard spec. Deterministic kernel
+              # committed at engines/quant/quant_kernels.py (byte-identical to
+              # cockpit/quant_kernels.py; its sha256 travels in the shard).
+              import importlib.util
+              _p = "engines/quant/quant_kernels.py"
+              _sp = importlib.util.spec_from_file_location("quant_kernels", _p)
+              _m = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(_m)
+              shard = _m.run_shard(wl)
+              open(f"shard{wl.get('shard_index',0)}.json", "w").write(json.dumps(shard))
+              open("result.txt", "w").write(
+                  f"quant {wl.get('workload')} idx={wl.get('shard_index')} "
+                  f"units={wl.get('units')} sha={shard['shard_sha256'][:16]} "
+                  f"compute={shard['compute_seconds']}s worker={shard['worker']}\n")
+              print(open("result.txt").read())
           elif kind in ("blackforge-range", "titan-range"):
               import os
               start = int(wl.get("start_frame", 0)); count = int(wl.get("count", 30))
@@ -133,6 +153,7 @@ jobs:
           path: |
             result.txt
             spec.json
+            shard*.json
             frames/*.png
             range.json
           if-no-files-found: warn
