@@ -18,19 +18,53 @@ from .trading_calendar import sessions_between
 TRADING_DAYS_YEAR = 252
 
 
-def _valid_closes(rows: list[dict], *, as_of: str) -> list[tuple[str, float]]:
-    """(session_date, close) pairs, PIT-filtered, gaps preserved."""
-    out: list[tuple[str, float]] = []
+def _finite_positive(v) -> float | None:
+    """Delta: reject non-finite / non-positive prices audibly.
+    Returns None for NaN, inf, <=0, or unparseable — callers count
+    rejections; nothing is coerced to 0."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f) or f <= 0:
+        return None
+    return f
+
+
+def clean_rows(rows: list[dict], *, as_of: str) -> dict:
+    """Delta validation core. Returns {closes, rejected, duplicates}:
+    - PIT eligibility: session_date <= as_of AND (when present)
+      published_at <= as_of; rows without published_at are
+      observation-time bound (latest-vintage, labeled by callers).
+    - duplicate session_dates are REFUSED (counted, last-wins never
+      silent: the duplicate is rejected and reported).
+    - non-finite / non-positive closes rejected and counted."""
+    closes: list[tuple[str, float]] = []
+    rejected = 0
+    duplicates = 0
+    seen: set[str] = set()
     for r in rows:
         d = str(r.get("session_date", ""))[:10]
-        c = r.get("close")
-        if not d or d > as_of or c is None:
+        pub = str(r.get("published_at") or d)[:10]
+        if not d or d > as_of or (pub and pub > as_of):
+            rejected += 1
             continue
-        try:
-            out.append((d, float(c)))
-        except (TypeError, ValueError):
+        c = _finite_positive(r.get("close"))
+        if c is None:
+            rejected += 1
             continue
-    return sorted(out)
+        if d in seen:
+            duplicates += 1
+            continue
+        seen.add(d)
+        closes.append((d, c))
+    return {"closes": sorted(closes), "rejected": rejected,
+            "duplicates": duplicates}
+
+
+def _valid_closes(rows: list[dict], *, as_of: str) -> list[tuple[str, float]]:
+    """Backward-compatible view over clean_rows (PIT-filtered pairs)."""
+    return clean_rows(rows, as_of=as_of)["closes"]
 
 
 def rolling_range_52w(rows: list[dict], *, as_of: str,
@@ -63,7 +97,9 @@ def rolling_range_52w(rows: list[dict], *, as_of: str,
         "pct_of_range": (
             (last[1] - min(v for _, v in lows))
             / (max(v for _, v in highs) - min(v for _, v in lows))
-            if highs and lows and last[1] else None),
+            if highs and lows and last[1]
+            and max(v for _, v in highs) > min(v for _, v in lows)
+            else None),  # Delta: zero-width range -> None, never div0
     }
 
 
@@ -87,11 +123,26 @@ def realized_vol(rows: list[dict], *, as_of: str, window: int = 30,
             "last_session": closes[-1][0] if closes else None}
 
 
-def log_returns_by_date(rows: list[dict], *, as_of: str) -> dict[str, float]:
+def log_returns_by_date(rows: list[dict], *, as_of: str,
+                        holidays: set[str] | None = None) -> dict[str, float]:
+    """Daily log returns keyed by END session — Delta-aligned:
+    a return exists ONLY where both endpoints are consecutive
+    TRADING sessions (per the NYSE calendar). A gap-spanning
+    multi-session move is NOT a daily return and is excluded
+    (counted separately by callers via clean_rows + calendar)."""
     closes = _valid_closes(rows, as_of=as_of)
-    return {closes[i][0]: math.log(closes[i][1] / closes[i - 1][1])
-            for i in range(1, len(closes))
-            if closes[i - 1][1] > 0 and closes[i][1] > 0}
+    by_date = dict(closes)
+    out: dict[str, float] = {}
+    for i in range(1, len(closes)):
+        d_prev, c_prev = closes[i - 1]
+        d_cur, c_cur = closes[i]
+        expected = sessions_between(d_prev, d_cur, holidays)
+        # consecutive sessions: exactly the two endpoints, no skipped
+        # trading session between them
+        if len(expected) != 2:
+            continue
+        out[d_cur] = math.log(c_cur / c_prev)
+    return out
 
 
 def pearson(xs: list[float], ys: list[float]) -> float | None:

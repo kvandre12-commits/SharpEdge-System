@@ -133,3 +133,38 @@ def test_fixture_missing_evidence_fails_closed(tmp_path):
     assert not adj.trigger_supported
     assert adj.transit.status == "absent"
     assert adj.subpoena_taiwan.status == "absent"
+
+
+def test_beta_counterexample_predicate_must_bind_subject(tmp_path):
+    """Round-3 Beta counterexample, verbatim: pledges about office
+    efficiency/paperwork with trigger subjects merely discussed."""
+    pdf = _make_pdf(tmp_path, "beta.pdf", [
+        BASE,
+        "We pledge to improve office efficiency while discussing transshipment.",
+        "We commit to reducing paperwork while discussing a Taiwan subpoena.",
+    ])
+    adj = adjudicate_testimony(pdf_path=pdf)
+    assert not adj.trigger_supported
+    assert adj.transit.status != "affirmed"
+    assert adj.subpoena_taiwan.status != "affirmed"
+
+
+def test_beta_retraction_overrides_affirmation(tmp_path):
+    pdf = _make_pdf(tmp_path, "retract.pdf", [
+        BASE,
+        "We will crack down on transshipment through third countries starting next month.",
+        "Let me be clear on transshipment: we will not crack down on transshipment this year.",
+    ])
+    adj = adjudicate_testimony(pdf_path=pdf)
+    assert not adj.trigger_supported
+    assert adj.transit.status == "denied"
+
+
+def test_beta_reported_speech_not_witness_pledge(tmp_path):
+    pdf = _make_pdf(tmp_path, "reported.pdf", [
+        BASE,
+        "The senator says we will crack down on transshipment through third countries.",
+    ])
+    adj = adjudicate_testimony(pdf_path=pdf)
+    assert adj.transit.status != "affirmed"
+    assert not adj.trigger_supported

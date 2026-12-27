@@ -50,8 +50,16 @@ STATE_SEVERITY = {
 
 
 class RevalidationError(ValueError):
-    """revalidate() refused: upstream not valid, or no recomputation
-    evidence supplied. The graph is left byte-identical."""
+    """revalidate() refused: upstream not valid, bound evidence does
+    not match the node's current value / dependency versions, or a
+    MISSING node was offered as revalidatable. Graph unchanged."""
+
+
+def _value_fingerprint(value) -> str:
+    """Stable fingerprint binding revalidation evidence to VALUES."""
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
+                         default=str)
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 class DepGraph:
@@ -64,6 +72,54 @@ class DepGraph:
         self._parents: dict[str, set[str]] = defaultdict(set)  # depends on
 
     # ------------------------------------------------------------ build
+    def _check_invariants(self) -> None:
+        """Graph-wide invariant sweep (Alpha). Runs after every public
+        mutation. Raises AssertionError on any violation — a violated
+        invariant is a programming error, never silently tolerated.
+        Checks: no self-edges, no cycles, no VALID-with-None-value,
+        parents/children adjacency consistent both ways."""
+        for nid, node in self._nodes.items():
+            if nid in self._children.get(nid, ()):
+                raise AssertionError(f"invariant: self-edge on {nid}")
+            if nid in self._parents.get(nid, ()):
+                raise AssertionError(f"invariant: self-parent on {nid}")
+            if node["state"] == NodeState.VALID.value and node["value"] is None:
+                raise AssertionError(
+                    f"invariant: {nid} is VALID with value None")
+        for parent, kids in self._children.items():
+            for kid in kids:
+                if kid not in self._nodes or parent not in self._parents.get(kid, ()):
+                    raise AssertionError(
+                        f"invariant: asymmetric edge {parent}->{kid}")
+        for kid, parents in self._parents.items():
+            for parent in parents:
+                if kid not in self._children.get(parent, ()):
+                    raise AssertionError(
+                        f"invariant: asymmetric parent {parent}->{kid}")
+        self.topological_order()  # raises ValueError on any cycle
+
+    def verify_invariants(self) -> None:
+        """Public read-only invariant check (also run internally after
+        every mutation)."""
+        self._check_invariants()
+
+    def _dependency_versions(self, node_id: str) -> dict:
+        """{ancestor_id: value_fingerprint} for transitive upstreams —
+        the version set revalidation evidence must bind to."""
+        return {a: _value_fingerprint(self._nodes[a]["value"])
+                for a in self.transitive_dependencies(node_id)}
+
+    def _rollback(self, snapshot) -> None:
+        nodes, children, parents = snapshot
+        self._nodes = copy.deepcopy(nodes)
+        self._children = defaultdict(set, {k: set(v) for k, v in children.items()})
+        self._parents = defaultdict(set, {k: set(v) for k, v in parents.items()})
+
+    def _snapshot(self):
+        return (copy.deepcopy(self._nodes),
+                {k: set(v) for k, v in self._children.items()},
+                {k: set(v) for k, v in self._parents.items()})
+
     def add_node(self, node_id: str, *, kind: NodeKind | str, label: str = "",
                  value=None, unit: str = "", source: str = "",
                  observed_at: str = "", valid_until: str = "",
@@ -92,8 +148,16 @@ class DepGraph:
             "invalidation_reasons": (
                 ["born missing: value is None"] if value is None else []),
             "meta": copy.deepcopy(meta) if meta else {},
+            # Alpha refinement: NO node is born computed. A value at
+            # creation is a draft until sealed via set_value /
+            # revalidate / mark_computed (the conductor seals each node
+            # once its dependencies are wired). Late-edge taint
+            # (Alpha-4) applies only to sealed results — wiring edges
+            # during construction is not a post-hoc input change.
+            "computed": False,
         }
         self._nodes[node_id] = node
+        self._check_invariants()
         return copy.deepcopy(node)
 
     def add_edge(self, *, feeds: str, depends_on: str) -> None:
@@ -111,18 +175,27 @@ class DepGraph:
                 f"edge {depends_on} -> {feeds} would create a cycle")
         self._children[depends_on].add(feeds)
         self._parents[feeds].add(depends_on)
-        # A1-6: linking onto an already-sick upstream must not leave
-        # the dependent silently VALID. Taint immediately (the new
-        # edge + the upstream's decayed state are both recorded).
+        # ALPHA-4: attaching a new input to a COMPUTED node invalidates
+        # its sealed result — it was computed WITHOUT this dependency.
+        # Wiring edges onto a not-yet-computed node is construction,
+        # not a late change. A1-6 sick-upstream taint applies on ANY
+        # attach regardless of computed status.
+        if self._nodes[feeds].get("computed"):
+            self._set_state(
+                feeds, NodeState.INVALIDATED,
+                f"new dependency attached: {depends_on} (prior result "
+                f"computed without this input)")
+            self._propagate(feeds, NodeState.REVISED,
+                            f"{depends_on} attached to {feeds}")
+        # A1-6: linking onto an already-sick upstream — record that
+        # specific cause too (dependent is already INVALIDATED above).
         up_state = NodeState(self._nodes[depends_on]["state"])
         if up_state != NodeState.VALID:
             self._set_state(
                 feeds, NodeState.INVALIDATED,
                 f"linked to {up_state.value} upstream {depends_on} "
                 f"via add_edge")
-            self._propagate(feeds, NodeState.INVALIDATED,
-                            f"upstream {feeds} invalidated "
-                            f"(linked to {up_state.value} {depends_on})")
+        self._check_invariants()
 
     def set_value(self, node_id: str, value, *, observed_at: str = "",
                   valid_until: str = "") -> dict:
@@ -138,7 +211,10 @@ class DepGraph:
         if not changed:
             return {"seed": node_id, "seed_state": n["state"],
                     "reason": "set_value no-op (identical)", "invalidated": []}
-        n["value"] = value
+        # ALPHA-2: deep-copy the incoming value — caller-side mutation
+        # of the passed object must never alias graph state.
+        n["value"] = copy.deepcopy(value)
+        n["computed"] = value is not None
         if observed_at:
             n["observed_at"] = observed_at
         if valid_until:
@@ -151,8 +227,10 @@ class DepGraph:
         # A1-2: setting None makes the node MISSING, not REVISED-with-
         # a-value — missing data must not masquerade as a revision.
         state = NodeState.MISSING if value is None else NodeState.REVISED
-        return self.mark(node_id, state,
-                         f"value revised via set_value: {value!r}")
+        report = self.mark(node_id, state,
+                           f"value revised via set_value: {value!r}")
+        self._check_invariants()
+        return report
 
     def get(self, node_id: str) -> dict:
         # Defensive copy: callers must not be able to poke state/value
@@ -210,6 +288,7 @@ class DepGraph:
         state = NodeState(state)
         self._set_state(node_id, state, reason)
         invalidated = self._propagate(node_id, state, reason)
+        self._check_invariants()
         return {"seed": node_id, "seed_state": state.value,
                 "reason": reason, "invalidated": invalidated}
 
@@ -249,8 +328,13 @@ class DepGraph:
         if old_id == new_id:
             raise ValueError("cannot supersede a node with itself")
         deps_of_new = set(self.transitive_dependencies(new_id))
+        # ALPHA-3: new must not be old itself NOR a dependent of old
+        # (direct or transitive): superseding A with its dependent B
+        # would rewire B onto itself (B -> B). Clash set includes the
+        # dependents-of-old ∩ ({new} ∪ deps(new)) plus new ∈ deps-of-old.
         tainted = self.transitive_dependents(old_id)
-        clash = sorted(set(tainted) & (deps_of_new | {old_id}))
+        clash = sorted((set(tainted) & (deps_of_new | {old_id}))
+                       | ({new_id} if new_id in tainted else set()))
         if clash:
             raise ValueError(
                 f"supersede {old_id}->{new_id} would create a cycle "
@@ -269,6 +353,7 @@ class DepGraph:
             f"superseded {old_id} -> {new_id}: {reason}")
         self._set_state(new_id, NodeState.REVISED,
                         f"supersedes {old_id}: {reason}")
+        self._check_invariants()
         return {"seed": old_id, "seed_state": NodeState.SUPERSEDED.value,
                 "reason": reason,
                 "rewired": direct, "invalidated": hit}
@@ -302,14 +387,66 @@ class DepGraph:
         return sorted(seen)
 
     def revalidate(self, node_id: str, reason: str, *,
-                   evidence: str = "") -> None:
-        """Return a node to VALID — only with evidence (A1-3).
+                   evidence: str = "", evidence_value=None,
+                   evidence_versions: dict | None = None) -> None:
+        """Return a node to VALID — bound to recomputation (Alpha).
 
         Refuses (RevalidationError, graph unchanged) when:
-          - any transitive upstream is not VALID (a node cannot be
-            healthier than its sickest input), or
-          - no recomputation evidence string is supplied.
-        The reason + evidence are recorded in the audit trail."""
+          - the node itself is MISSING (a missing root cannot be
+            revalidated into existence; supply a value via set_value
+            first), or
+          - evidence_value does not match the node's current value
+            (evidence must bind THE recomputed value), or
+          - evidence_versions (dependency fingerprints supplied by the
+            caller) differs from the current transitive-upstream
+            fingerprints (evidence must bind CURRENT versions), or
+          - any transitive upstream is not VALID, or
+          - evidence text is empty.
+        On success the reason, evidence, value fingerprint and the
+        bound dependency versions are recorded verbatim."""
+        n = self._nodes[node_id]
+        if n["value"] is None and evidence_value is None:
+            # Omega property find: a None-valued node in ANY non-VALID
+            # state (missing/revised/invalidated) cannot be revalidated
+            # without bound value evidence — VALID-with-None is the one
+            # state the invariant sweep forbids outright.
+            raise RevalidationError(
+                f"revalidate({node_id}) refused: node value is None and "
+                f"no evidence_value supplied")
+        if n["state"] == NodeState.MISSING.value:
+            # ALPHA-1 refinement: a MISSING node may be repaired ONLY by
+            # bound evidence carrying a concrete recomputed value
+            # (evidence_value is not None). A bare nonempty string —
+            # the round-3 counterexample — is refused. On repair the
+            # value is installed (deep-copied) and downstream tainted.
+            if evidence_value is None:
+                raise RevalidationError(
+                    f"revalidate({node_id}) refused: node is MISSING and "
+                    f"no evidence_value supplied; a missing root cannot "
+                    f"be revalidated by a bare string — supply the "
+                    f"recomputed value")
+            n["value"] = copy.deepcopy(evidence_value)
+            n["computed"] = True
+            n["state"] = NodeState.VALID.value
+            n["invalidation_reasons"].append(
+                f"revalidated-from-missing: {reason} | evidence: "
+                f"{evidence} | value_fp={_value_fingerprint(n['value'])} "
+                f"| dep_versions={self._dependency_versions(node_id)}")
+            self._propagate(node_id, NodeState.REVISED,
+                            f"{node_id} repaired from MISSING")
+            self._check_invariants()
+            return
+        if evidence_value is not None and evidence_value != n["value"]:
+            raise RevalidationError(
+                f"revalidate({node_id}) refused: evidence_value "
+                f"{evidence_value!r} != current node value "
+                f"{n['value']!r} (evidence must bind the recomputed value)")
+        current_versions = self._dependency_versions(node_id)
+        if evidence_versions is not None and dict(evidence_versions) != current_versions:
+            raise RevalidationError(
+                f"revalidate({node_id}) refused: evidence_versions do "
+                f"not match current dependency versions "
+                f"(evidence must bind current upstream versions)")
         if not evidence or not str(evidence).strip():
             raise RevalidationError(
                 f"revalidate({node_id}) refused: recomputation evidence "
@@ -319,10 +456,26 @@ class DepGraph:
             raise RevalidationError(
                 f"revalidate({node_id}) refused: worst upstream state "
                 f"is {worst}; revalidate/recompute upstream first")
-        n = self._nodes[node_id]
         n["state"] = NodeState.VALID.value
+        n["computed"] = True
         n["invalidation_reasons"].append(
-            f"revalidated: {reason} | evidence: {evidence}")
+            f"revalidated: {reason} | evidence: {evidence} | "
+            f"value_fp={_value_fingerprint(n['value'])} | "
+            f"dep_versions={current_versions}")
+        self._check_invariants()
+
+    def mark_computed(self, node_id: str, evidence: str = "") -> None:
+        """Seal a node's current value as a computed result (Alpha).
+        Subsequent add_edge attachments to it will taint it (Alpha-4).
+        The conductor seals each node once its metric is written."""
+        n = self._nodes[node_id]
+        if n["value"] is None:
+            raise ValueError(f"cannot mark-computed {node_id}: value is None")
+        n["computed"] = True
+        if evidence:
+            n["invalidation_reasons"].append(
+                f"sealed-computed: {evidence}")
+        self._check_invariants()
 
     def is_valid(self, node_id: str) -> bool:
         return self._nodes[node_id]["state"] == NodeState.VALID.value

@@ -231,5 +231,7 @@ def evaluate_gates(*, intake_gates, as_of, closes, evdir, graph):
             if sym in g["catalyst"] or sym in g["baseline_telemetry"]:
                 graph.add_edge(feeds=f"gate:{gid}",
                                depends_on=f"obs:close:{sym}")
+        graph.mark_computed(f"gate:{gid}",
+                            "verdict computed this run from evidence")
     print(f"[gates] verdicts={[(v.gate_id, v.verdict) for v in verdicts]}")
     return verdicts

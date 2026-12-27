@@ -386,7 +386,11 @@ def main() -> int:
                            unit="ann. fraction", source="log-return stdev x sqrt(252)",
                            observed_at=session, as_of=as_of)
             graph.add_edge(feeds=f"met:rv30:{sym}", depends_on=f"obs:close:{sym}")
+            graph.mark_computed(f"met:rv30:{sym}",
+                                "RV30 computed this run (metrics phase)")
             graph.add_edge(feeds=f"obs:range52:{sym}", depends_on=f"obs:close:{sym}")
+            graph.mark_computed(f"obs:range52:{sym}",
+                                "52w range computed this run (metrics phase)")
             ledger.add(prov.LedgerRow(
                 field_id=f"{sym}:close", subject=sym, field="close",
                 kind=prov.MEASURE, value=M["closes"].get(sym), unit="USD",
@@ -455,6 +459,8 @@ def main() -> int:
                            meta={"dec11": rr["ratio_dec11"], "legs": rr["legs"]})
             graph.add_edge(feeds=f"met:ratio:{pid}", depends_on=f"obs:close:{a}")
             graph.add_edge(feeds=f"met:ratio:{pid}", depends_on=f"obs:close:{b}")
+            graph.mark_computed(f"met:ratio:{pid}",
+                                "pair ratio computed this run")
         for key, cc in M["correlations"].items():
             graph.add_node(f"met:corr:{key}", kind=NodeKind.METRIC,
                            label=f"corr {key}", value=cc["correlation"],
@@ -516,19 +522,21 @@ def main() -> int:
                           "close; downstream ratios/gates invalidated until "
                           "recomputed (this run recomputed them; the mark is "
                           "the audit trail, then nodes revalidated below)")
-        # recomputed-this-run nodes are valid again (fresh compute).
-        # revalidate() is the sanctioned path — direct _nodes pokes
-        # would bypass the audit trail (review defect #1b).
-        graph.revalidate("obs:close:NVDA",
-                         "recomputed in this QF5 run (demo revalidation)",
-                         evidence="obs:close:NVDA value set from Dec 24 session "
-                                  "close this run; upstream-free node")
-        for nid in graph.transitive_dependents("obs:close:NVDA"):
-            if graph.get(nid)["state"] == "invalidated":
-                graph.revalidate(
-                    nid, "recomputed in this QF5 run from obs:close:NVDA",
-                    evidence="metrics recomputed this run from "
-                             "obs:close:NVDA (Dec 24 close); see metrics.json")
+        # Recomputed-this-run nodes return to VALID in TOPOLOGICAL order
+        # with evidence bound to value + current dependency versions
+        # (Alpha). revalidate() refuses anything unhealthy upstream —
+        # order matters and is enforced, not assumed.
+        _order = [n for n in graph.topological_order()
+                  if n == "obs:close:NVDA"
+                  or n in demo["invalidated"]]
+        for nid in _order:
+            _cur = graph.get(nid)
+            graph.revalidate(
+                nid, "recomputed in this QF5 run from the Dec 24 session close",
+                evidence=("metrics recomputed this run from obs:close:NVDA "
+                          "(Dec 24 close); see metrics.json"),
+                evidence_value=_cur["value"],
+                evidence_versions=graph._dependency_versions(nid))
         _vd = {v.gate_id: v.verdict for v in verdicts}
         _unk = sorted(k for k, vv in _vd.items() if vv == "unknown")
         graph.add_node("verdict:four-axis", kind=NodeKind.VERDICT,
@@ -543,6 +551,13 @@ def main() -> int:
                        meta={"unknown_gates": _unk})
         for gid in [g["gate_id"] for g in intake["gates"]]:
             graph.add_edge(feeds="verdict:four-axis", depends_on=f"gate:{gid}")
+        _vv = graph.get("verdict:four-axis")
+        graph.revalidate(
+            "verdict:four-axis",
+            "four-axis synthesis computed this run from gate verdicts",
+            evidence="synthesis over gate-verdicts.json this run",
+            evidence_value=_vv["value"],
+            evidence_versions=graph._dependency_versions("verdict:four-axis"))
         graph.assert_acyclic()
         demo["invalidated_incl_terminal"] = sorted(
             set(demo.get("invalidated", [])) | {"verdict:four-axis"})

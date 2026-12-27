@@ -291,10 +291,14 @@ def test_revalidate_requires_evidence_and_valid_upstream():
         raise AssertionError("revalidate over MISSING upstream accepted")
     except RevalidationError:
         pass
-    # legitimate chain: repair upstream first, then downstream
+    # legitimate chain: repair upstream first (bound evidence), then
+    # downstream with value+version binding (Alpha).
     g.set_value("obs", 1.5)
-    g.revalidate("obs", "refetched", evidence="bars sha abc123")
-    g.revalidate("met", "recomputed", evidence="ratio sha def456")
+    g.revalidate("obs", "refetched", evidence="bars sha abc123",
+                 evidence_value=1.5)
+    g.revalidate("met", "recomputed", evidence="ratio sha def456",
+                 evidence_value=2.0,
+                 evidence_versions=g._dependency_versions("met"))
     assert g.is_valid("met")
 
 
@@ -350,3 +354,100 @@ def test_set_value_none_is_missing_not_revised():
     rep = g.set_value("o", None)
     assert rep["seed_state"] == NodeState.MISSING.value
     assert g.get("m")["state"] == NodeState.INVALIDATED.value
+
+
+# --------------------------- External audit Alpha (round 3)
+# Bound revalidation / set_value aliasing / supersede-self /
+# late-dependency invalidation / invariant sweep.
+
+def test_alpha_missing_root_cannot_revalidate_with_junk_evidence():
+    from cockpit.qf5.depgraph import DepGraph as DG, RevalidationError
+    g = DG()
+    g.add_node("root", kind=NodeKind.OBSERVATION, value=None)
+    h0 = g.canonical_hash()
+    try:
+        g.revalidate("root", "trust me", evidence="arbitrary nonempty string")
+        raise AssertionError("MISSING root revalidated with junk evidence")
+    except RevalidationError:
+        pass
+    assert g.canonical_hash() == h0
+
+
+def test_alpha_set_value_deep_copies_input():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("o", kind=NodeKind.OBSERVATION, value=[1])
+    g.add_node("m", kind=NodeKind.METRIC, value=2.0)
+    g.add_edge(feeds="m", depends_on="o")
+    v = [1, 2]
+    g.set_value("o", v)
+    v.append(99)
+    assert g.get("o")["value"] == [1, 2]
+
+
+def test_alpha_supersede_with_direct_dependent_refused_atomically():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("A", kind=NodeKind.OBSERVATION, value=1)
+    g.add_node("B", kind=NodeKind.OBSERVATION, value=2)
+    g.add_edge(feeds="B", depends_on="A")
+    h0 = g.canonical_hash()
+    try:
+        g.supersede("A", "B", "replace A with B")  # would create B -> B
+        raise AssertionError("supersede A<-dependent B accepted")
+    except ValueError:
+        pass
+    assert g.canonical_hash() == h0
+    assert g.dependencies("B") == ["A"]
+
+
+def test_alpha_late_dependency_invalidates_computed_node():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("obs", kind=NodeKind.OBSERVATION, value=1.0)
+    g.add_node("met", kind=NodeKind.METRIC, value=42.0)
+    g.add_edge(feeds="met", depends_on="obs")
+    g.mark_computed("met", "result sealed before late attach")
+    g.add_node("late", kind=NodeKind.OBSERVATION, value=0.5)
+    g.add_edge(feeds="met", depends_on="late")  # new input, post-seal
+    assert g.get("met")["state"] == NodeState.INVALIDATED.value
+
+
+def test_alpha_revalidate_binds_value_and_versions():
+    from cockpit.qf5.depgraph import DepGraph as DG, RevalidationError
+    g = DG()
+    g.add_node("o", kind=NodeKind.OBSERVATION, value=10.0)
+    g.add_node("m", kind=NodeKind.METRIC, value=20.0)
+    g.add_edge(feeds="m", depends_on="o")
+    g.set_value("o", 11.0)
+    g.revalidate("o", "refetch", evidence="bars sha x", evidence_value=11.0)
+    try:
+        g.revalidate("m", "recomp", evidence="did it", evidence_value=999.0)
+        raise AssertionError("wrong-value evidence accepted")
+    except RevalidationError:
+        pass
+    try:
+        g.revalidate("m", "recomp", evidence="did it", evidence_value=20.0,
+                     evidence_versions={"o": "stalefp"})
+        raise AssertionError("stale-version evidence accepted")
+    except RevalidationError:
+        pass
+    g.revalidate("m", "recomputed", evidence="ratio from o=11",
+                 evidence_value=20.0,
+                 evidence_versions=g._dependency_versions("m"))
+    assert g.is_valid("m")
+
+
+def test_alpha_invariant_sweep_runs_and_catches_poke():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("n", kind=NodeKind.VALID if False else NodeKind.OBSERVATION,
+               value=None)
+    g.verify_invariants()  # born-MISSING is invariant-clean
+    # white-box corruption must be caught by the sweep
+    g._nodes["n"]["state"] = "valid"
+    try:
+        g.verify_invariants()
+        raise AssertionError("VALID-with-None not caught by invariant sweep")
+    except AssertionError:
+        pass
