@@ -31,6 +31,13 @@ def main() -> int:
     p.add_argument("query", nargs="?", default="")
     p.add_argument("--cls"); p.add_argument("--name", default="contact-sheet")
     sub.add_parser("seed")
+    sub.add_parser("federation")
+    p = sub.add_parser("register-remote")
+    p.add_argument("id"); p.add_argument("--url", required=True); p.add_argument("--sha256", required=True)
+    p.add_argument("--size", type=int, default=0)
+    p = sub.add_parser("materialize"); p.add_argument("id")
+    p = sub.add_parser("commission"); p.add_argument("capability"); p.add_argument("entry_id")
+    p = sub.add_parser("complete"); p.add_argument("capability"); p.add_argument("--evidence", required=True)
 
     args = ap.parse_args()
     if args.cmd == "stats":
@@ -47,6 +54,21 @@ def main() -> int:
         print(contact_sheet(args.query, cls=args.cls, out_name=args.name))
     elif args.cmd == "seed":
         import scripts.alexandria_seed as seed  # noqa
+    elif args.cmd == "federation":
+        from cockpit.alexandria_federation import federation_stats
+        print(json.dumps(federation_stats(), indent=2))
+    elif args.cmd == "register-remote":
+        from cockpit.alexandria_federation import register_remote
+        print(json.dumps(register_remote(args.id, url=args.url, sha256=args.sha256, size=args.size), indent=2)[:400])
+    elif args.cmd == "materialize":
+        from cockpit.alexandria_federation import materialize
+        print(materialize(args.id))
+    elif args.cmd == "commission":
+        from cockpit.alexandria_commissions import commission
+        print(json.dumps(commission(args.capability, args.entry_id), indent=2))
+    elif args.cmd == "complete":
+        from cockpit.alexandria_commissions import complete
+        print(json.dumps(complete(args.capability, evidence=args.evidence), indent=2))
     return 0
 
 

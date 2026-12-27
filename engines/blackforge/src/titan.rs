@@ -48,7 +48,7 @@ pub struct TitanPose {
 }
 
 fn p(v: &mut Vec<BoxMesh>, c: Vec3, h: Vec3, m: u32, uv: f32) {
-    v.push(BoxMesh { center: c, half: h, material: m, uv_scale: uv });
+    v.push(BoxMesh::new(c, h, m, uv));
 }
 
 /// Fake cylinder column (3 stacked boxes, octagonal read) — house style.

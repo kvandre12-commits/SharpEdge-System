@@ -1,7 +1,7 @@
 //! Procedural industrial warehouse: batched textured boxes (own geometry).
 //! Every visual box also emits a physics static box — one source of truth.
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 use crate::atlas;
 
@@ -12,6 +12,29 @@ pub struct BoxMesh {
     pub material: u32,
     /// UV scale so textures keep world density on big faces.
     pub uv_scale: f32,
+    /// Rotation about the box centre (identity = axis-aligned legacy).
+    /// Alexandria expansion 2026-12-26: rotated geometry + hierarchical
+    /// transforms build on this single field; all construction sites
+    /// default to IDENTITY so existing content is byte-identical.
+    pub rot: Quat,
+}
+
+impl BoxMesh {
+    pub fn new(center: Vec3, half: Vec3, material: u32, uv_scale: f32) -> Self {
+        Self { center, half, material, uv_scale, rot: Quat::IDENTITY }
+    }
+    /// Rotated constructor (euler degrees XYZ intrinsic via glam).
+    pub fn rotated(center: Vec3, half: Vec3, material: u32, uv_scale: f32, euler_deg: Vec3) -> Self {
+        let r = euler_deg * (std::f32::consts::PI / 180.0);
+        Self {
+            center, half, material, uv_scale,
+            rot: Quat::from_euler(glam::EulerRot::XYZ, r.x, r.y, r.z),
+        }
+    }
+    /// World matrix: translation * rotation (scale lives in `half`).
+    pub fn world_matrix(&self) -> Mat4 {
+        Mat4::from_translation(self.center) * Mat4::from_quat(self.rot)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -22,7 +45,7 @@ pub struct Warehouse {
 
 impl Warehouse {
     fn push(&mut self, center: Vec3, half: Vec3, material: u32, uv_scale: f32) {
-        self.boxes.push(BoxMesh { center, half, material, uv_scale });
+        self.boxes.push(BoxMesh::new(center, half, material, uv_scale));
         self.statics.push((center, half));
     }
 }
@@ -179,14 +202,23 @@ pub fn tessellate(boxes: &[BoxMesh]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32;
             ([0., 0., 1.], [[-h.x, -h.y, h.z], [h.x, -h.y, h.z], [h.x, h.y, h.z], [-h.x, h.y, h.z]], [1., 0., 0.], [0., 1., 0.]),
             ([0., 0., -1.], [[h.x, -h.y, -h.z], [-h.x, -h.y, -h.z], [-h.x, h.y, -h.z], [h.x, h.y, -h.z]], [-1., 0., 0.], [0., 1., 0.]),
         ];
+        let rot = b.rot;
+        let is_identity = rot == Quat::IDENTITY;
         for (n, corners, au, av) in faces {
             let base = pos.len() as u32;
+            let wn = if is_identity { n } else {
+                let v = rot * Vec3::from(n);
+                [v.x, v.y, v.z]
+            };
             for corner in corners {
-                let p = [c.x + corner[0], c.y + corner[1], c.z + corner[2]];
-                pos.push(p);
-                nor.push(n);
-                let uu = (p[0] * au[0] + p[1] * au[1] + p[2] * au[2]) * s;
-                let vv = (p[0] * av[0] + p[1] * av[1] + p[2] * av[2]) * s;
+                let local = Vec3::from(corner);
+                // UVs from unrotated local+center (density preserved under rotation).
+                let lp = [c.x + corner[0], c.y + corner[1], c.z + corner[2]];
+                let uu = (lp[0] * au[0] + lp[1] * au[1] + lp[2] * au[2]) * s;
+                let vv = (lp[0] * av[0] + lp[1] * av[1] + lp[2] * av[2]) * s;
+                let wp = if is_identity { local } else { rot * local } + c;
+                pos.push([wp.x, wp.y, wp.z]);
+                nor.push(wn);
                 uv.push([uu, vv, rect[0], rect[1]]);
             }
             idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);

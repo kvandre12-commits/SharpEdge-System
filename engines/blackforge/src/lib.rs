@@ -21,6 +21,7 @@ pub mod certify;
 pub mod character;
 pub mod forge_camera;
 pub mod forge_world;
+pub mod hierarchy;
 pub mod glb_demo;
 pub mod gltf_load;
 pub mod gpu_probe;

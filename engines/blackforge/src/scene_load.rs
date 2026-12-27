@@ -86,7 +86,7 @@ pub fn assemble(scene: &LoadedScene) -> SResult<AssembledWorld> {
     for b in &m.shell_boxes {
         let center = Vec3::from_array(b.center);
         let half = Vec3::from_array(b.half);
-        boxes.push(BoxMesh { center, half, material: b.material, uv_scale: b.uv_scale });
+        boxes.push(BoxMesh { center, half, material: b.material, uv_scale: b.uv_scale, rot: glam::Quat::IDENTITY });
         statics.push((center, half));
     }
     // Assets: decode + tri-cap enforce.

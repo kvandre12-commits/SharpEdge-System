@@ -138,12 +138,16 @@ def add_entry(entry: dict, *, replace: bool = False) -> str:
     row["attributes"] = ",".join([f"class:{entry.get('cls','reference')}"] + tags)
     cols = list(row.keys())
     conn = _connect()
+    # Federation columns (alexandria_federation) may exist alongside the
+    # base schema; build the INSERT from the live column list so schema
+    # evolution never breaks the positional-values contract.
+    live = [r[1] for r in conn.execute("PRAGMA table_info(entries)")]
+    vals = [row.get(c, "") for c in live]
+    ph = ",".join("?" * len(live))
     if replace:
-        conn.execute("INSERT OR REPLACE INTO entries VALUES ("
-                     + ",".join("?" * len(cols)) + ")", [row[c] for c in cols])
+        conn.execute(f"INSERT OR REPLACE INTO entries ({','.join(live)}) VALUES ({ph})", vals)
     else:
-        conn.execute("INSERT INTO entries VALUES (" + ",".join("?" * len(cols)) + ")",
-                     [row[c] for c in cols])
+        conn.execute(f"INSERT INTO entries ({','.join(live)}) VALUES ({ph})", vals)
     conn.commit()
     conn.close()
     return eid

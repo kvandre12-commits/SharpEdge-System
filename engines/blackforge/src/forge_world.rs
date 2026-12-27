@@ -58,7 +58,7 @@ impl Bld {
     fn p(&mut self, cx: f32, cy: f32, cz: f32, hx: f32, hy: f32, hz: f32, m: u32, uv: f32) {
         let c = Vec3::new(cx, cy, cz);
         let h = Vec3::new(hx, hy, hz);
-        self.boxes.push(BoxMesh { center: c, half: h, material: m, uv_scale: uv });
+        self.boxes.push(BoxMesh::new(c, h, m, uv));
         self.statics.push((c, h));
     }
 
@@ -587,12 +587,12 @@ pub fn door_meshes(open01: f32) -> Vec<BoxMesh> {
     let mut v = Vec::with_capacity(22);
     for centre in [left, right] {
         for t in DOOR_TEMPLATE.iter() {
-            v.push(BoxMesh {
-                center: centre + Vec3::new(t.0, t.1, t.2),
-                half: Vec3::new(t.3, t.4, t.5),
-                material: t.6,
-                uv_scale: t.7,
-            });
+            v.push(BoxMesh::new(
+                centre + Vec3::new(t.0, t.1, t.2),
+                Vec3::new(t.3, t.4, t.5),
+                t.6,
+                t.7,
+            ));
         }
     }
     v
@@ -603,7 +603,7 @@ pub fn door_meshes(open01: f32) -> Vec<BoxMesh> {
 /// Press ram + die shoe + piston at ram block-centre height `ram_y`
 /// (range RAM_BOTTOM_Y..=RAM_REST_Y; see forge_camera::forge_machine_pose).
 pub fn forge_ram_meshes(ram_y: f32) -> Vec<BoxMesh> {
-    let mk = |c: Vec3, h: Vec3, m: u32, uv: f32| BoxMesh { center: c, half: h, material: m, uv_scale: uv };
+    let mk = |c: Vec3, h: Vec3, m: u32, uv: f32| BoxMesh::new(c, h, m, uv);
     let mut v = vec![
         mk(Vec3::new(PRESS_X, ram_y, PRESS_Z), Vec3::new(1.6, 0.75, 1.3), atlas::DARK_STEEL, 0.4),
         mk(Vec3::new(PRESS_X, ram_y - 1.05, PRESS_Z), Vec3::new(1.1, 0.35, 1.1), atlas::METAL, 0.45),
@@ -627,7 +627,7 @@ pub fn forge_ram_meshes(ram_y: f32) -> Vec<BoxMesh> {
 /// `hook_y` = hook block centre height (cable column fakes the hoist line,
 /// festoon cable is 4 stepped sag segments — no catenary curve possible).
 pub fn forge_crane_meshes(bridge_x: f32, trolley_z: f32, hook_y: f32) -> Vec<BoxMesh> {
-    let mk = |c: Vec3, h: Vec3, m: u32, uv: f32| BoxMesh { center: c, half: h, material: m, uv_scale: uv };
+    let mk = |c: Vec3, h: Vec3, m: u32, uv: f32| BoxMesh::new(c, h, m, uv);
     let (ds, mt, sy) = (atlas::DARK_STEEL, atlas::METAL, atlas::SAFETY_YELLOW);
     let mut v = vec![
         mk(Vec3::new(bridge_x - 0.55, 9.9, 0.0), Vec3::new(0.35, 0.45, 17.0), mt, 0.45), // girders
