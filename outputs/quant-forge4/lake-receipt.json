@@ -89,7 +89,7 @@
       "dataset_id": "fred-vixcls",
       "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS",
       "bytes": 162445,
-      "fetch_seconds": 3.65,
+      "fetch_seconds": 3.44,
       "sha256": "cf6bc2f85bd2bf7c",
       "rows": 9647,
       "coverage": [
@@ -102,7 +102,7 @@
       "dataset_id": "fred-dgs10",
       "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10",
       "bytes": 269835,
-      "fetch_seconds": 3.44,
+      "fetch_seconds": 2.61,
       "sha256": "d9484ed287ccb69d",
       "rows": 16951,
       "coverage": [
@@ -114,10 +114,10 @@
   },
   "materialization": {
     "dataset": "fred-vixcls",
-    "local_path": "/data/data/com.termux/files/home/work/qf4/data/alexandria/incoming/fred-vixcls-r1798340529/fred-vixcls.bin",
+    "local_path": "/data/data/com.termux/files/home/work/qf4/data/alexandria/incoming/fred-vixcls-r1798341531/fred-vixcls.bin",
     "residency": "materialized",
-    "wall_seconds": 4.03,
-    "vsn_ref": "se://local/job-alexandria-fred-vixcls-1798340529-result@d6cd440c1b662d17",
+    "wall_seconds": 3.98,
+    "vsn_ref": "se://local/job-alexandria-fred-vixcls-1798341531-result@7cc46776d10b1fe0",
     "method": "urllib fetch failed (RuntimeError); staged curl-fetched bytes through federation hash-check instead",
     "verified": "sha256 re-checked in materialize(); mismatch refuses (federation contract)"
   },
@@ -216,18 +216,18 @@
     "VIXCLS": {
       "n": 9647,
       "missing": 0,
-      "null": 0,
+      "null": 302,
       "zero": 0,
-      "value": 9647,
-      "null_rate": 0.0
+      "value": 9345,
+      "null_rate": 0.0313
     }
   },
   "scheduled_compute_demo": {
-    "choice_for_1M_units": "serial",
-    "reason": "predicted wall: serial=1.62s, multiprocess=2.56s, remote=30.09s; 1000000 units below serial/mp crossover (inf); spawn overhead not repaid",
+    "choice_for_1M_units": "multiprocess",
+    "reason": "predicted wall: serial=4.89s, multiprocess=2.89s, remote=30.19s; above serial/mp crossover (4,648); below mp/remote crossover (11,924,102)",
     "crossovers": {
-      "serial_to_mp": null,
-      "mp_to_remote": 13210787
+      "serial_to_mp": 4648,
+      "mp_to_remote": 11924102
     },
     "crossover_note": "None = crossover at infinity (strategy never repays overhead at measured economics)"
   },
@@ -250,12 +250,12 @@
   },
   "cost_ledger": {
     "fred-dgs10": {
-      "acquisition": 2158680.0
+      "acquisition": 2698350.0
     },
     "fred-vixcls": {
-      "acquisition": 1299560.0,
-      "storage": 162445.0
+      "acquisition": 1624450.0,
+      "storage": 324890.0
     }
   },
-  "wall_seconds": 11.76
+  "wall_seconds": 11.09
 }

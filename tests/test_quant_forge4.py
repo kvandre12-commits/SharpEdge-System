@@ -88,7 +88,7 @@ def test_cost_ledger_and_revisions(lake):
     assert led["test-ds"]["compute"] == 2.5
 
 
-def test_consumed_flag_and_sources():
+def test_consumed_flag_and_sources(lake):
     assert SOURCES["fred"]["cost"] == "free"
     assert SOURCES["fred"]["license"].startswith("public_domain")
     assert SOURCES["alpaca_data"]["verified_live"] is False

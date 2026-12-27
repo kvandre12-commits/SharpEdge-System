@@ -131,8 +131,9 @@ def register_dataset(ds: dict) -> dict:
     """Catalog a dataset (remote_only by default — bytes NOT pulled).
     License guard inherited from Alexandria: unknown license can never
     be classed usable; financial datasets require a stated license."""
-    assert ds.get("license", "unknown") != "unknown" or ds.get("category") == "reference", \
-        "financial dataset with unknown license refused (Alexandria doctrine)"
+    _lic = (ds.get("license") or "").strip()
+    assert (_lic and _lic != "unknown") or ds.get("category") == "reference", \
+        "financial dataset with unknown/empty license refused (Alexandria doctrine)"
     conn = _conn()
     try:
         cols = ["id", "title", "category", "symbol", "source_url", "source_name",
@@ -265,9 +266,24 @@ def as_of_rows(rows: list[dict], *, as_of: str, date_key: str = "session_date",
 
 
 def classify_value(v) -> str:
-    """Missing vs null vs zero -- never conflated (QF-IV requirement)."""
+    """Missing vs null vs zero -- never conflated (QF-IV requirement).
+
+    FRED-style blank encodings ("" and ".") are NULL (present row,
+    no observation -- e.g. market holidays), never a value. Numeric
+    strings parse: "0"/0.0 is a genuine ZERO. (Verifier-caught:
+    302 blank VIX holiday rows were counted as values in round 1.)
+    """
     if v is None:
         return NULL
+    if isinstance(v, str):
+        s = v.strip()
+        if s in ("", "."):
+            return NULL
+        try:
+            f = float(s)
+        except ValueError:
+            return "value"
+        return ZERO if f == 0 else "value"
     if isinstance(v, (int, float)) and v == 0:
         return ZERO
     return "value"
