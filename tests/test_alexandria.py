@@ -56,7 +56,7 @@ def test_real_catalog_has_seed_entries():
     # has its own (empty) catalog by design -- assert only where the
     # production catalog is the one under test.
     from cockpit.sharpedge_paths import repo_root as _rr
-    main_checkout = repo_root().parent / "SharpEdge-System"
+    main_checkout = _rr().parent / "SharpEdge-System"
     prod = main_checkout / "data" / "alexandria" / "catalog.db"
     if prod.is_file() and _rr() == main_checkout:
         s = ax.stats()
