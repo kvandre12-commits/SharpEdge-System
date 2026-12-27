@@ -10,6 +10,7 @@ Doctrine: Missing != null != zero, enforced in the value taxonomy too.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from collections import defaultdict, deque
@@ -88,23 +89,50 @@ class DepGraph:
                 raise KeyError(f"unknown node: {n}")
         if feeds == depends_on:
             raise ValueError("self-loop forbidden")
+        # Cycle safety at insertion time (review defect #1c): rejecting
+        # here means the graph can never silently become cyclic;
+        # assert_acyclic() remains as a belt-and-braces check.
+        if feeds == depends_on or depends_on in self.transitive_dependents(feeds):
+            raise ValueError(
+                f"edge {depends_on} -> {feeds} would create a cycle")
         self._children[depends_on].add(feeds)
         self._parents[feeds].add(depends_on)
 
     def set_value(self, node_id: str, value, *, observed_at: str = "",
-                  valid_until: str = "") -> None:
+                  valid_until: str = "") -> dict:
+        """Change a node's value AND invalidate downstream atomically.
+
+        Returns the taint report from mark(). Identical-value sets are
+        no-ops returning an empty report. This is the ONLY sanctioned
+        way to mutate a node's value after edges exist."""
         n = self._nodes[node_id]
+        changed = n["value"] != value or (
+            observed_at and observed_at != n["observed_at"]) or (
+            valid_until and valid_until != n["valid_until"])
+        if not changed:
+            return {"seed": node_id, "seed_state": n["state"],
+                    "reason": "set_value no-op (identical)", "invalidated": []}
         n["value"] = value
         if observed_at:
             n["observed_at"] = observed_at
         if valid_until:
             n["valid_until"] = valid_until
+        # INVARIANT (defect fix, PR #41 review): a value change IS a
+        # revision. The seed goes REVISED and every transitive dependent
+        # is INVALIDATED in the same call — there is no call order in
+        # which dependents silently keep stale conclusions. Setting the
+        # identical value is a no-op (no spurious invalidation).
+        return self.mark(node_id, NodeState.REVISED,
+                         f"value revised via set_value: {value!r}")
 
     def get(self, node_id: str) -> dict:
-        return self._nodes[node_id]
+        # Defensive copy: callers must not be able to poke state/value
+        # directly and bypass invalidation (review defect #1b). The
+        # conductor's revalidation path uses revalidate(), not pokes.
+        return copy.deepcopy(self._nodes[node_id])
 
     def nodes(self) -> list[dict]:
-        return [self._nodes[k] for k in sorted(self._nodes)]
+        return [copy.deepcopy(self._nodes[k]) for k in sorted(self._nodes)]
 
     # ------------------------------------------------------------ decay
     def _set_state(self, node_id: str, state: NodeState, reason: str) -> bool:
@@ -167,7 +195,16 @@ class DepGraph:
         self._nodes[old_id]["invalidation_reasons"].append(reason)
         report = self.mark(old_id, NodeState.REVISED,
                            f"superseded by {new_id}: {reason}")
-        # dependents now consume the new node as well
+        # dependents now consume the new node as well — cycle-checked:
+        # if new depends (transitively) on any of old's dependents, the
+        # re-point would close a loop; refuse instead of corrupting.
+        deps_of_new = set(self.transitive_dependencies(new_id))
+        tainted = self.transitive_dependents(old_id)
+        clash = sorted(set(tainted) & (deps_of_new | {old_id}))
+        if clash:
+            raise ValueError(
+                f"supersede {old_id}->{new_id} would create a cycle "
+                f"via {clash}; refusing")
         for child in list(self._children.get(old_id, ())):
             self.add_edge(feeds=child, depends_on=new_id)
         return report
@@ -189,6 +226,25 @@ class DepGraph:
             seen.add(cur)
             queue.extend(self._children.get(cur, ()))
         return sorted(seen)
+
+    def transitive_dependencies(self, node_id: str) -> list[str]:
+        seen: set[str] = set()
+        queue: deque[str] = deque(self._parents.get(node_id, ()))
+        while queue:
+            cur = queue.popleft()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            queue.extend(self._parents.get(cur, ()))
+        return sorted(seen)
+
+    def revalidate(self, node_id: str, reason: str) -> None:
+        """Return a node to VALID after recomputation against current
+        inputs. The sanctioned replacement for direct state pokes;
+        the reason is recorded in the audit trail."""
+        n = self._nodes[node_id]
+        n["state"] = NodeState.VALID.value
+        n["invalidation_reasons"].append(f"revalidated: {reason}")
 
     def is_valid(self, node_id: str) -> bool:
         return self._nodes[node_id]["state"] == NodeState.VALID.value

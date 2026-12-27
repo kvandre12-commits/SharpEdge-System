@@ -40,14 +40,28 @@ def test_graph_invalidation_propagates():
 
 
 def test_graph_cycle_detection():
+    # Layer 1: add_edge refuses the cycle at insertion (review defect #1c).
     g = DepGraph()
     g.add_node("a", kind=NodeKind.METRIC)
     g.add_node("b", kind=NodeKind.METRIC)
     g.add_edge(feeds="a", depends_on="b")
-    g.add_edge(feeds="b", depends_on="a")
     try:
-        g.assert_acyclic()
-        raise AssertionError("cycle not detected")
+        g.add_edge(feeds="b", depends_on="a")
+        raise AssertionError("cycle-forming edge accepted at insertion")
+    except ValueError:
+        pass
+    # Layer 2: assert_acyclic still catches a hand-assembled cycle
+    # (white-box: bypass add_edge by poking the adjacency directly).
+    g2 = DepGraph()
+    g2.add_node("a", kind=NodeKind.METRIC)
+    g2.add_node("b", kind=NodeKind.METRIC)
+    g2._children["a"].add("b")
+    g2._children["b"].add("a")
+    g2._parents["b"].add("a")
+    g2._parents["a"].add("b")
+    try:
+        g2.assert_acyclic()
+        raise AssertionError("cycle not detected by assert_acyclic")
     except ValueError:
         pass
 
@@ -151,3 +165,78 @@ def test_intake_num_parsing():
     assert pack_intake._num("4.88%") == 4.88
     assert pack_intake._num("") is None
     assert pack_intake._num(".") is None
+
+
+# ------------------------------------------- PR #41 review defect #1
+# set_value() used to mutate an upstream value while every dependent
+# silently stayed VALID. These tests pin the atomic-invalidation
+# invariant plus the sibling bypass vectors found in the same review.
+
+def _chain():
+    g = DepGraph()
+    g.add_node("obs:NVDA", kind=NodeKind.OBSERVATION, value=127.53)
+    g.add_node("met:ratio", kind=NodeKind.METRIC, value=2.751)
+    g.add_node("gate:G2", kind=NodeKind.GATE, value="pending")
+    g.add_edge(feeds="met:ratio", depends_on="obs:NVDA")
+    g.add_edge(feeds="gate:G2", depends_on="met:ratio")
+    return g
+
+
+def test_set_value_invalidates_downstream_atomically():
+    g = _chain()
+    rep = g.set_value("obs:NVDA", 141.83)
+    assert rep["invalidated"] == ["gate:G2", "met:ratio"]
+    assert g.get("obs:NVDA")["state"] == NodeState.REVISED.value
+    assert g.get("met:ratio")["state"] == NodeState.INVALIDATED.value
+    assert g.get("gate:G2")["state"] == NodeState.INVALIDATED.value
+    assert not g.is_valid("gate:G2")
+    assert g.worst_upstream_state("gate:G2") == NodeState.INVALIDATED.value
+
+
+def test_set_value_identical_is_noop():
+    g = _chain()
+    rep = g.set_value("obs:NVDA", 127.53)
+    assert rep["invalidated"] == []
+    assert g.is_valid("gate:G2")
+
+
+def test_get_returns_defensive_copy():
+    g = _chain()
+    ref = g.get("gate:G2")
+    ref["state"] = "valid"
+    ref["value"] = "tampered"
+    assert g.get("gate:G2")["state"] == NodeState.VALID.value
+    assert g.get("gate:G2")["value"] == "pending"
+
+
+def test_revalidate_records_audit_reason():
+    g = _chain()
+    g.set_value("obs:NVDA", 141.83)
+    g.revalidate("gate:G2", "recomputed in test")
+    assert g.get("gate:G2")["state"] == NodeState.VALID.value
+    assert any(r.startswith("revalidated:")
+               for r in g.get("gate:G2")["invalidation_reasons"])
+
+
+def test_add_edge_rejects_cycle_at_insertion():
+    g = _chain()
+    try:
+        g.add_edge(feeds="obs:NVDA", depends_on="gate:G2")
+        raise AssertionError("cycle-forming edge accepted")
+    except ValueError:
+        pass
+    g.assert_acyclic()  # graph still sound after the refused edge
+
+
+def test_supersede_refuses_cycle():
+    g = DepGraph()
+    g.add_node("old", kind=NodeKind.OBSERVATION)
+    g.add_node("new", kind=NodeKind.METRIC)
+    g.add_node("child", kind=NodeKind.GATE)
+    g.add_edge(feeds="child", depends_on="old")
+    g.add_edge(feeds="new", depends_on="child")  # new depends on old's dependent
+    try:
+        g.supersede("old", "new", "test")
+        raise AssertionError("cycle-forming supersede accepted")
+    except ValueError:
+        pass

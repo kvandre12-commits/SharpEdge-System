@@ -516,16 +516,15 @@ def main() -> int:
                           "close; downstream ratios/gates invalidated until "
                           "recomputed (this run recomputed them; the mark is "
                           "the audit trail, then nodes revalidated below)")
-        # recomputed-this-run nodes are valid again (fresh compute)
-        for nid in ("obs:close:NVDA",):
-            graph._nodes[nid]["state"] = "valid"
-            graph._nodes[nid]["invalidation_reasons"] = []
+        # recomputed-this-run nodes are valid again (fresh compute).
+        # revalidate() is the sanctioned path — direct _nodes pokes
+        # would bypass the audit trail (review defect #1b).
+        graph.revalidate("obs:close:NVDA",
+                         "recomputed in this QF5 run (demo revalidation)")
         for nid in graph.transitive_dependents("obs:close:NVDA"):
-            n = graph._nodes[nid]
-            if n["state"] == "invalidated":
-                n["state"] = "valid"
-                n["invalidation_reasons"].append(
-                    "revalidated: recomputed in this QF5 run from obs:close:NVDA")
+            if graph.get(nid)["state"] == "invalidated":
+                graph.revalidate(
+                    nid, "recomputed in this QF5 run from obs:close:NVDA")
         _vd = {v.gate_id: v.verdict for v in verdicts}
         _unk = sorted(k for k, vv in _vd.items() if vv == "unknown")
         graph.add_node("verdict:four-axis", kind=NodeKind.VERDICT,
