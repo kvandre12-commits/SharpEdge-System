@@ -45,6 +45,10 @@ def test_stats_shape(seeded):
 
 
 def test_contact_sheet_renders(seeded):
+    # Visual tooling is OPTIONAL (Pillow): clean CI installs may lack it.
+    # Skip honestly rather than fail the gate -- the financial lake and
+    # federation paths must never depend on imaging libraries.
+    pytest.importorskip("PIL", reason="Pillow not installed (optional visual tooling)")
     from cockpit.alexandria_contact import contact_sheet
     out = contact_sheet("mech", out_name="test-sheet")
     assert out.is_file() and out.stat().st_size > 1000
