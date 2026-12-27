@@ -46,7 +46,17 @@ def test_status_feed_shape():
 
 def test_agent_registry_nonempty():
     agents = discovered_agents()
-    assert agents  # coalition exists on this host; empty = broken discovery
+    # Coalition registry lives in ~/.code_puppy/agents (phone host).
+    # Clean checkouts/CI legitimately have none -- discovery must then
+    # return an empty list honestly, not crash. Non-empty is asserted
+    # only where the registry exists.
+    import os
+    from pathlib import Path
+    registry = Path(os.path.expanduser("~/.code_puppy/agents"))
+    if registry.is_dir() and any(registry.glob("*.json")):
+        assert agents
+    else:
+        assert agents == []
 
 
 @pytest.mark.slow

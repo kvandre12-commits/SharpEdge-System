@@ -54,7 +54,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .storage_interface import DEFAULT_LOCAL, StorageError, configured_roots, store_root
+from .storage_interface import DEFAULT_LOCAL, StorageError, configured_roots  # noqa: F401  (store_root no longer needed here)
 
 __all__ = [
     "probe_capabilities", "register_worker", "heartbeat", "list_workers",
@@ -66,13 +66,20 @@ __all__ = [
 # ---------------------------------------------------------------- spool
 
 def compute_root() -> Path:
+    """Spool location. Resolution (QF-II clean-checkout honest):
+    1. $SHARPEDGE_COMPUTE_ROOT;
+    2. <configured storage root>/compute (phone backend);
+    3. $HOME/.sharpedge/compute (foreign hosts: CI, laptops — the
+       Android default /storage path does not exist there and mkdir
+       parents would fail loudly; proven by CI run 52041681676).
+    """
     raw = os.getenv("SHARPEDGE_COMPUTE_ROOT")
     if raw:
         return Path(raw).expanduser()
-    try:
-        return store_root() / "compute"
-    except StorageError:
-        return DEFAULT_LOCAL / "compute"
+    roots = configured_roots()
+    if roots:
+        return roots[0].path / "compute"
+    return Path.home() / ".sharpedge" / "compute"
 
 
 def _workers_dir() -> Path:
