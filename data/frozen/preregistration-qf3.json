@@ -1,0 +1,71 @@
+{
+  "spec": {
+    "benchmarks": [
+      "buy-and-hold passive",
+      "randomized-label permutation (2000, seed 20261227)"
+    ],
+    "cost_model": {
+      "basis_bps": 2.0,
+      "impact_lambda_primary": 0.1,
+      "lambda_sensitivity_grid": [
+        0.0,
+        0.1,
+        0.5
+      ],
+      "notional_usd": 1000000,
+      "spread": "mean(Corwin-Schultz, Roll) per session"
+    },
+    "discovery_universe": {
+      "firewalled": "dataset 52895372 holdout (consumed 2026-12-27)",
+      "primary": "WMT post-2026-05-27 eras (unseen instrument)",
+      "replication": "SPY frozen train+validation splits (legal; holdout firewalled)"
+    },
+    "distributed_bootstrap": {
+      "blocks": "session blocks, length 5",
+      "executor": "quant_scheduler.choose() on measured economics",
+      "resamples": 200000
+    },
+    "families": {
+      "F1_vwap_threshold": {
+        "selection": "inner purged folds (train pool only)",
+        "theta_bps_grid": [
+          2.0,
+          5.0,
+          10.0,
+          20.0
+        ]
+      },
+      "F2_opening_range": {
+        "k_bars": 4,
+        "selection": "none (preregistered)"
+      },
+      "F3_overnight_gap_fade": {
+        "selection": "inner purged folds (train pool only)",
+        "theta_bps_grid": [
+          20.0,
+          50.0
+        ]
+      },
+      "F4_gamma_positioning": {
+        "coverage_gate": "gamma sessions >= 30 and null_rate <= 0.5",
+        "statistic": "Fisher z of corr(GEX proxy, next-session return)"
+      }
+    },
+    "fdr": {
+      "decision": "SUPPORTED iff BH-survives on primary AND replicates directionally on SPY legal splits with frozen params",
+      "method": "Benjamini-Hochberg",
+      "q": 0.1
+    },
+    "mission": "QUANT FORGE III discovery (not confirmation)",
+    "preregistered_at": "2026-12-27",
+    "prohibited": [
+      "tuning on consumed holdout",
+      "synthetic options data",
+      "gross-as-alpha claims",
+      "broker/order routing"
+    ],
+    "schema": 1,
+    "statistic": "one-tail z of per-session net pnl (normal approx); F4: Fisher-z of GEX corr"
+  },
+  "spec_hash": "4c29815f887171ccedd83c74157bded943a5824320e6ee3513735f132bdbb9c2"
+}

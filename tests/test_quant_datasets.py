@@ -51,7 +51,8 @@ def frozen(tmp_path, monkeypatch):
     db, days = _synthetic_db(tmp_path)
     ds_dir = tmp_path / "datasets"
     monkeypatch.setenv("SHARPEDGE_DATASETS", str(ds_dir))
-    man = freeze_dataset("synth-test", db_path=str(db))
+    man = freeze_dataset("synth-test", tables=["spy_daily", "spy_15m", "spy_options_snap"],
+                         db_path=str(db))
     return man, db, days, ds_dir
 
 

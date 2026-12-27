@@ -1,0 +1,596 @@
+{
+ "operation": "QUANT FORGE III discovery",
+ "preregistration_sha256": "4c29815f887171ccedd83c74157bded943a5824320e6ee3513735f132bdbb9c2",
+ "kernel_note": "QF-I kernel untouched (see receipt)",
+ "audit": {
+  "source_db": "/data/data/com.termux/files/home/SharpEdge-System/data/spy_truth.db",
+  "source_db_sha256": "d8345db35e9a1340b56aa574251ff2ca929bb5018ea9c6e432baefc168594a9c",
+  "tables": {
+   "bars_dailyWHERE symbol='SPY'": {
+    "table": "bars_daily",
+    "where": "WHERE symbol='SPY'",
+    "rows": 595,
+    "sessions": 595,
+    "era": {
+     "first": "2024-01-31",
+     "last": "2026-06-15"
+    },
+    "distinct_keys": 595,
+    "duplicate_rows": 0,
+    "weekday_gaps": {
+     "expected_weekdays": 619,
+     "present": 595,
+     "missing_weekdays": 24,
+     "missing_sample": [
+      "2024-02-19",
+      "2024-03-29",
+      "2024-05-27",
+      "2024-06-19",
+      "2024-07-04",
+      "2024-09-02",
+      "2024-11-28",
+      "2024-12-25",
+      "2025-01-01",
+      "2025-01-09"
+     ]
+    },
+    "null_rates": {
+     "open": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "high": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "low": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "close": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "volume": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     }
+    }
+   },
+   "bars_dailyWHERE symbol='WMT'": {
+    "table": "bars_daily",
+    "where": "WHERE symbol='WMT'",
+    "rows": 579,
+    "sessions": 579,
+    "era": {
+     "first": "2024-05-28",
+     "last": "2026-09-17"
+    },
+    "distinct_keys": 579,
+    "duplicate_rows": 0,
+    "weekday_gaps": {
+     "expected_weekdays": 603,
+     "present": 579,
+     "missing_weekdays": 24,
+     "missing_sample": [
+      "2024-06-19",
+      "2024-07-04",
+      "2024-09-02",
+      "2024-11-28",
+      "2024-12-25",
+      "2025-01-01",
+      "2025-01-09",
+      "2025-01-20",
+      "2025-02-17",
+      "2025-04-18"
+     ]
+    },
+    "null_rates": {
+     "open": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "high": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "low": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "close": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "volume": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     }
+    }
+   },
+   "spy_bars_15m(all)": {
+    "table": "spy_bars_15m",
+    "where": "(all)",
+    "rows": 10972,
+    "sessions": 362,
+    "era": {
+     "first": "2025-01-02",
+     "last": "2026-06-15"
+    },
+    "distinct_keys": 10972,
+    "duplicate_rows": 0,
+    "weekday_gaps": {
+     "expected_weekdays": 378,
+     "present": 362,
+     "missing_weekdays": 16,
+     "missing_sample": [
+      "2025-01-09",
+      "2025-01-20",
+      "2025-02-17",
+      "2025-03-10",
+      "2025-04-18",
+      "2025-05-26",
+      "2025-06-19",
+      "2025-07-04",
+      "2025-09-01",
+      "2025-11-27"
+     ]
+    },
+    "null_rates": {
+     "open": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "high": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "low": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "close": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "volume": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     }
+    }
+   },
+   "wmt_bars_15m(all)": {
+    "table": "wmt_bars_15m",
+    "where": "(all)",
+    "rows": 2087,
+    "sessions": 80,
+    "era": {
+     "first": "2026-05-27",
+     "last": "2026-09-18"
+    },
+    "distinct_keys": 2087,
+    "duplicate_rows": 0,
+    "weekday_gaps": {
+     "expected_weekdays": 83,
+     "present": 80,
+     "missing_weekdays": 3,
+     "missing_sample": [
+      "2026-06-19",
+      "2026-07-03",
+      "2026-09-07"
+     ]
+    },
+    "null_rates": {
+     "open": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "high": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "low": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "close": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     },
+     "volume": {
+      "nulls": 0,
+      "zeros": 0,
+      "null_rate": 0.0
+     }
+    }
+   },
+   "options_chain_snapshotsWHERE underlying='SPY'": {
+    "table": "options_chain_snapshots",
+    "where": "WHERE underlying='SPY'",
+    "rows": 14166,
+    "sessions": 79,
+    "era": {
+     "first": "2026-02-04",
+     "last": "2026-05-21"
+    },
+    "distinct_keys": 14166,
+    "duplicate_rows": 0,
+    "weekday_gaps": {
+     "expected_weekdays": 77,
+     "present": 79,
+     "missing_weekdays": 4,
+     "missing_sample": [
+      "2026-03-31",
+      "2026-04-02",
+      "2026-05-13",
+      "2026-05-14"
+     ]
+    },
+    "null_rates": {
+     "call_oi": {
+      "nulls": 2700,
+      "zeros": 11466,
+      "null_rate": 0.1906
+     },
+     "put_oi": {
+      "nulls": 14132,
+      "zeros": 34,
+      "null_rate": 0.9976
+     },
+     "call_volume": {
+      "nulls": 2700,
+      "zeros": 11466,
+      "null_rate": 0.1906
+     },
+     "put_volume": {
+      "nulls": 14132,
+      "zeros": 34,
+      "null_rate": 0.9976
+     },
+     "call_gamma": {
+      "nulls": 13134,
+      "zeros": 0,
+      "null_rate": 0.9271
+     },
+     "put_gamma": {
+      "nulls": 14166,
+      "zeros": 0,
+      "null_rate": 1.0
+     }
+    }
+   },
+   "options_chain_snapshotsWHERE underlying='WMT'": {
+    "table": "options_chain_snapshots",
+    "where": "WHERE underlying='WMT'",
+    "rows": 4386,
+    "sessions": 77,
+    "era": {
+     "first": "2026-05-27",
+     "last": "2026-09-18"
+    },
+    "distinct_keys": 4386,
+    "duplicate_rows": 0,
+    "weekday_gaps": {
+     "expected_weekdays": 83,
+     "present": 77,
+     "missing_weekdays": 6,
+     "missing_sample": [
+      "2026-05-28",
+      "2026-06-05",
+      "2026-06-09",
+      "2026-06-15",
+      "2026-07-14",
+      "2026-08-27"
+     ]
+    },
+    "null_rates": {
+     "call_oi": {
+      "nulls": 0,
+      "zeros": 4386,
+      "null_rate": 0.0
+     },
+     "put_oi": {
+      "nulls": 772,
+      "zeros": 3614,
+      "null_rate": 0.176
+     },
+     "call_volume": {
+      "nulls": 0,
+      "zeros": 4386,
+      "null_rate": 0.0
+     },
+     "put_volume": {
+      "nulls": 772,
+      "zeros": 3614,
+      "null_rate": 0.176
+     },
+     "call_gamma": {
+      "nulls": 3216,
+      "zeros": 0,
+      "null_rate": 0.7332
+     },
+     "put_gamma": {
+      "nulls": 3256,
+      "zeros": 0,
+      "null_rate": 0.7424
+     }
+    }
+   }
+  }
+ },
+ "audit_gates": {
+  "F4_gamma": {
+   "testable": false,
+   "problems": [
+    "call_gamma null_rate 0.7332 > 0.5"
+   ],
+   "gamma_sessions": 61,
+   "gamma_null_rate": 0.7332
+  }
+ },
+ "selection_legality": "train-pool sessions strictly precede validation (embargo enforced by splits)",
+ "families_primary_wmt": {
+  "F1_vwap_threshold": {
+   "theta_selected_inner": 20.0,
+   "inner_table": {
+    "2.0": {
+     "mean_net_inner": -0.029536381531371107,
+     "sessions": 31
+    },
+    "5.0": {
+     "mean_net_inner": -0.03010072912347069,
+     "sessions": 31
+    },
+    "10.0": {
+     "mean_net_inner": -0.027274095262441532,
+     "sessions": 31
+    },
+    "20.0": {
+     "mean_net_inner": -0.025844306530189348,
+     "sessions": 31
+    }
+   },
+   "result": {
+    "sessions": 62,
+    "mean_net_per_session": -0.025895934991690493,
+    "total_gross": -0.04898576948481048,
+    "total_fees": 1.5565621999999937,
+    "trades": 348,
+    "win_rate": 0.0
+   },
+   "z": -18.87091575899543,
+   "p_one_tail": 1.0
+  },
+  "F2_opening_range": {
+   "result": {
+    "sessions": 62,
+    "mean_net_per_session": -0.006208452474717998,
+    "total_gross": 0.03404054656748412,
+    "total_fees": 0.41896460000000013,
+    "trades": 99,
+    "win_rate": 0.11290322580645161
+   },
+   "z": -7.502787325585046,
+   "p_one_tail": 0.9999999999999688
+  },
+  "F3_overnight_gap_fade": {
+   "theta_selected_inner": 20.0,
+   "inner_table": {
+    "20.0": {
+     "mean_net_inner": 0.0,
+     "sessions": 0
+    },
+    "50.0": {
+     "mean_net_inner": 0.0,
+     "sessions": 0
+    }
+   },
+   "result": {
+    "sessions_traded": 0,
+    "mean_net_per_traded_session": 0.0,
+    "total_gross": 0.0,
+    "total_fees": 0.0,
+    "trades": 0,
+    "win_rate": 0.0
+   },
+   "z": 0.0,
+   "p_one_tail": 0.5
+  },
+  "F4_gamma_positioning": {
+   "gate": {
+    "testable": false,
+    "problems": [
+     "call_gamma null_rate 0.7332 > 0.5"
+    ]
+   },
+   "verdict": "UNTESTABLE"
+  }
+ },
+ "lambda_sensitivity": {
+  "0.0": {
+   "F1_total_net": -1.2776662694848047,
+   "F2_total_net": -0.2932220534325159
+  },
+  "0.1": {
+   "F1_total_net": -1.605547969484804,
+   "F2_total_net": -0.384924053432516
+  },
+  "0.5": {
+   "F1_total_net": -2.9170689694848027,
+   "F2_total_net": -0.7517304534325159
+  }
+ },
+ "benchmarks": {
+  "wmt_buy_and_hold_trainval": {
+   "n_bars": 451,
+   "total_return": 0.9108240625751107,
+   "mean_daily": 0.0015482451571361302,
+   "std_daily": 0.014773489545488074
+  },
+  "randomized_null_F1": {
+   "observed": 0.025895934991690493,
+   "perm_p": 1.0,
+   "n_perm": 2000,
+   "seed": 20261227
+  }
+ },
+ "replication_spy_legal": {
+  "F1": {
+   "net_total": -4.206775807841528,
+   "mean_net": -0.014917644708657933,
+   "sessions": 282
+  },
+  "F2": {
+   "net_total": -1.5972680841171742,
+   "mean_net": -0.0056640712202736705,
+   "sessions": 282
+  },
+  "F3": {
+   "net_total": -0.733573003167592,
+   "mean_net": -0.005166007064560506,
+   "sessions": 142
+  }
+ },
+ "fdr_family": {
+  "family_size": 3,
+  "q": 0.1,
+  "alpha_bonferroni": 0.05,
+  "raw": {
+   "F1_vwap_threshold": 1.0,
+   "F2_opening_range": 0.9999999999999688,
+   "F3_overnight_gap_fade": 0.5
+  },
+  "bonferroni": {
+   "F1_vwap_threshold": 1.0,
+   "F2_opening_range": 1.0,
+   "F3_overnight_gap_fade": 1.0
+  },
+  "benjamini_hochberg": {
+   "F1_vwap_threshold": 1.0,
+   "F2_opening_range": 1.0,
+   "F3_overnight_gap_fade": 1.0
+  },
+  "supported_bh": [],
+  "supported_bonferroni": []
+ },
+ "verdicts": {
+  "F1_vwap_threshold": "REJECTED",
+  "F2_opening_range": "REJECTED",
+  "F3_overnight_gap_fade": "UNTESTABLE",
+  "F4_gamma_positioning": "UNTESTABLE"
+ },
+ "distributed_bootstrap": {
+  "scheduler_choice_for_1M_units": {
+   "strategy": "multiprocess",
+   "units": 1000000,
+   "predicted_seconds": {
+    "serial": 5.148,
+    "multiprocess": 2.785,
+    "remote": 30.19
+   },
+   "crossover_serial_mp_units": 4855.2,
+   "crossover_mp_remote_units": 12496014.4,
+   "reason": "predicted wall: serial=5.15s, multiprocess=2.79s, remote=30.19s; above serial/mp crossover (4,855); below mp/remote crossover (12,496,014)",
+   "econ": {
+    "ups_serial": 194239.0,
+    "mp_efficiency": {
+     "2": 0.928,
+     "4": 0.556
+    },
+    "mp_spawn_overhead_s": 0.012,
+    "ups_remote_assumed": 543922.0,
+    "dispatch_overhead_s": 29.8,
+    "local_workers": 2,
+    "remote_slots": 4,
+    "provenance": {
+     "method": "in-host probe with real kernels",
+     "workload": "monte_carlo",
+     "probe_units": 40000,
+     "measured_ups_serial": 194239.0,
+     "mp_efficiency_measured": {
+      "2": 0.928,
+      "4": 0.556
+     },
+     "spawn_overhead_method": "wall(mp tiny) - wall(serial tiny), 2000-unit probe",
+     "remote_economics": "caller-supplied measured values (see bench receipt)"
+    }
+   }
+  },
+  "local_reference_20k_resamples_F1": {
+   "n": 62,
+   "resamples": 20000,
+   "block_len": 5,
+   "mean": -0.025895934991690493,
+   "ci_lo": -0.028129254052115867,
+   "ci_hi": -0.023544910522656337,
+   "frac_resamples_positive": 0.0
+  },
+  "note": "1M-resample remote leg executed via driver __main__ --distributed-boot (see receipt; local reference computed here for all-family coverage)"
+ },
+ "registry": {
+  "path": "/data/data/com.termux/files/home/work/qf3/data/hypothesis_registry.jsonl",
+  "chain": {
+   "ok": true,
+   "problems": [],
+   "entries": 8
+  },
+  "counts_by_verdict": {
+   "REJECTED": 5,
+   "UNTESTABLE": 3,
+   "SUPPORTED": 0,
+   "REPLICATED": 0,
+   "REFUTED_ON_REPLICATION": 0
+  }
+ },
+ "wall_seconds": 1.51,
+ "million_bootstrap_1M": {
+  "resamples": 1000000,
+  "wall_s": 6.3,
+  "frac_positive": 0.0,
+  "boot_mean": -0.025895590952585226,
+  "series_mean": -0.025895934991690493,
+  "executor": "multiprocess x4 (scheduler choice for 1M units)",
+  "chunks": [
+   {
+    "count": 250000,
+    "positive": 0,
+    "sum": -6473.493734216926
+   },
+   {
+    "count": 250000,
+    "positive": 0,
+    "sum": -6473.595567656309
+   },
+   {
+    "count": 250000,
+    "positive": 0,
+    "sum": -6474.647404310248
+   },
+   {
+    "count": 250000,
+    "positive": 0,
+    "sum": -6473.854246401742
+   }
+  ]
+ },
+ "interpretation": "All preregistered families null on unseen WMT: F1/F2 REJECTED (net-negative after three-component costs at every lambda in {0,.1,.5}; SPY-legal replication also negative with frozen params), F3 UNTESTABLE (zero qualifying gaps at preregistered thetas), F4 UNTESTABLE (gamma null_rate 0.733 > 0.5 gate). 1M-resample block bootstrap: frac_positive=0.0000. WMT buy-and-hold returned +91% over the window while every active family lost to costs -- passive dominated. No manufactured significance. No alpha claimed."
+}
