@@ -165,7 +165,8 @@ def _read_shard_json_from_handle(handle: str) -> dict | None:
     asset = resolve(handle)
     with tarfile.open(asset.archive_path, "r:zst") as tf:
         for m in tf.getmembers():
-            if m.isfile() and m.name.startswith("shard") and m.name.endswith(".json"):
+            base = Path(m.name).name  # members nest as out/gh-artifacts/shard0.json
+            if m.isfile() and base.startswith("shard") and base.endswith(".json"):
                 f = tf.extractfile(m)
                 if f is not None:
                     return json.loads(f.read().decode())
