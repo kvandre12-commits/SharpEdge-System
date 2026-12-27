@@ -49,6 +49,11 @@ STATE_SEVERITY = {
 }
 
 
+class RevalidationError(ValueError):
+    """revalidate() refused: upstream not valid, or no recomputation
+    evidence supplied. The graph is left byte-identical."""
+
+
 class DepGraph:
     """Directed acyclic graph: raw observations -> metrics -> gates ->
     conclusions -> verdicts. Invalidates downstream on upstream decay."""
@@ -63,24 +68,33 @@ class DepGraph:
                  value=None, unit: str = "", source: str = "",
                  observed_at: str = "", valid_until: str = "",
                  as_of: str = "", meta: dict | None = None) -> dict:
+        """Create a node under defensive ownership (A1-1/A1-2).
+
+        - value/meta are deep-copied in; the returned dict is a copy
+          out. No external reference can mutate graph state.
+        - A node born with value=None is MISSING, never VALID
+          (Missing != valid-looking absence).
+        - Returns a defensive copy, not the live internal dict."""
         if node_id in self._nodes:
             raise ValueError(f"duplicate node id: {node_id}")
         node = {
             "id": node_id,
             "kind": NodeKind(kind).value,
             "label": label or node_id,
-            "value": value,
+            "value": copy.deepcopy(value),
             "unit": unit,
             "source": source,
             "observed_at": observed_at,
             "valid_until": valid_until,
             "as_of": as_of,
-            "state": NodeState.VALID.value,
-            "invalidation_reasons": [],
-            "meta": meta or {},
+            "state": (NodeState.MISSING.value if value is None
+                      else NodeState.VALID.value),
+            "invalidation_reasons": (
+                ["born missing: value is None"] if value is None else []),
+            "meta": copy.deepcopy(meta) if meta else {},
         }
         self._nodes[node_id] = node
-        return node
+        return copy.deepcopy(node)
 
     def add_edge(self, *, feeds: str, depends_on: str) -> None:
         """`feeds` depends on `depends_on` (depends_on is upstream)."""
@@ -97,6 +111,18 @@ class DepGraph:
                 f"edge {depends_on} -> {feeds} would create a cycle")
         self._children[depends_on].add(feeds)
         self._parents[feeds].add(depends_on)
+        # A1-6: linking onto an already-sick upstream must not leave
+        # the dependent silently VALID. Taint immediately (the new
+        # edge + the upstream's decayed state are both recorded).
+        up_state = NodeState(self._nodes[depends_on]["state"])
+        if up_state != NodeState.VALID:
+            self._set_state(
+                feeds, NodeState.INVALIDATED,
+                f"linked to {up_state.value} upstream {depends_on} "
+                f"via add_edge")
+            self._propagate(feeds, NodeState.INVALIDATED,
+                            f"upstream {feeds} invalidated "
+                            f"(linked to {up_state.value} {depends_on})")
 
     def set_value(self, node_id: str, value, *, observed_at: str = "",
                   valid_until: str = "") -> dict:
@@ -122,7 +148,10 @@ class DepGraph:
         # is INVALIDATED in the same call — there is no call order in
         # which dependents silently keep stale conclusions. Setting the
         # identical value is a no-op (no spurious invalidation).
-        return self.mark(node_id, NodeState.REVISED,
+        # A1-2: setting None makes the node MISSING, not REVISED-with-
+        # a-value — missing data must not masquerade as a revision.
+        state = NodeState.MISSING if value is None else NodeState.REVISED
+        return self.mark(node_id, state,
                          f"value revised via set_value: {value!r}")
 
     def get(self, node_id: str) -> dict:
@@ -142,30 +171,47 @@ class DepGraph:
             n["state"] = state.value
             n["invalidation_reasons"].append(reason)
             return True
-        if state != cur and state.value not in n["invalidation_reasons"]:
-            n["invalidation_reasons"].append(f"{state.value}: {reason}")
+        # AUDIT FIX: record the reason even when severity does not rise
+        # (previously only `"{state}: {reason}"` was appended, hiding
+        # the upstream cause). Always keep the causal chain verbatim.
+        if reason not in n["invalidation_reasons"]:
+            n["invalidation_reasons"].append(reason)
         return False
+
+    def _propagate(self, seed: str, state: NodeState, reason: str) -> list[str]:
+        """Invalidate transitive dependents of seed (shared by mark/
+        add_edge/supersede). Reason strings name the FULL path cause:
+        the direct upstream that carries the taint, not just the seed."""
+        invalidated: list[str] = []
+        queue: deque[tuple[str, str]] = deque(
+            (c, seed) for c in self._children.get(seed, ()))
+        seen: set[str] = set()
+        while queue:
+            cur, via = queue.popleft()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            already = (self._nodes[cur]["state"]
+                       == NodeState.INVALIDATED.value)
+            changed = self._set_state(
+                cur, NodeState.INVALIDATED,
+                f"upstream {via} -> {state.value}: {reason}")
+            # Report every tainted node touched, newly OR previously
+            # (e.g. tainted at add_edge time onto a born-MISSING node):
+            # the report must never understate the blast radius.
+            if changed or already:
+                invalidated.append(cur)
+            queue.extend((c, cur) for c in self._children.get(cur, ()))
+        return sorted(invalidated)
 
     def mark(self, node_id: str, state: NodeState | str, reason: str) -> dict:
         """Mark a node decayed and propagate invalidation downstream.
         Returns the taint report {seed, invalidated: [...]}."""
         state = NodeState(state)
         self._set_state(node_id, state, reason)
-        invalidated: list[str] = []
-        queue: deque[str] = deque(self._children.get(node_id, ()))
-        seen: set[str] = set()
-        while queue:
-            cur = queue.popleft()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            changed = self._set_state(cur, NodeState.INVALIDATED,
-                                      f"upstream {node_id} -> {state.value}")
-            if changed:
-                invalidated.append(cur)
-            queue.extend(self._children.get(cur, ()))
+        invalidated = self._propagate(node_id, state, reason)
         return {"seed": node_id, "seed_state": state.value,
-                "reason": reason, "invalidated": sorted(invalidated)}
+                "reason": reason, "invalidated": invalidated}
 
     def mark_missing(self, node_id: str, reason: str = "upstream absent") -> dict:
         return self.mark(node_id, NodeState.MISSING, reason)
@@ -187,17 +233,21 @@ class DepGraph:
         return reports
 
     def supersede(self, old_id: str, new_id: str, reason: str) -> dict:
-        """Replace a node: old becomes SUPERSEDED, dependents re-point and
-        are INVALIDATED until recomputed against the new node."""
+        """Atomically replace old with new (A1-4/A1-5).
+
+        VALIDATE EVERYTHING FIRST: both nodes exist, old != new, and
+        re-pointing old's dependents onto new closes no cycle. Any
+        refusal raises BEFORE any mutation — canonical_hash() is
+        byte-identical after a refused supersede.
+
+        On success: dependents are REWIRED old -> new (the obsolete
+        edge is removed, not retained), old becomes SUPERSEDED, and
+        the rewired dependents are INVALIDATED until recomputed
+        against new. Returns the taint report."""
         if old_id not in self._nodes or new_id not in self._nodes:
             raise KeyError("supersede needs both nodes present")
-        self._nodes[old_id]["state"] = NodeState.SUPERSEDED.value
-        self._nodes[old_id]["invalidation_reasons"].append(reason)
-        report = self.mark(old_id, NodeState.REVISED,
-                           f"superseded by {new_id}: {reason}")
-        # dependents now consume the new node as well — cycle-checked:
-        # if new depends (transitively) on any of old's dependents, the
-        # re-point would close a loop; refuse instead of corrupting.
+        if old_id == new_id:
+            raise ValueError("cannot supersede a node with itself")
         deps_of_new = set(self.transitive_dependencies(new_id))
         tainted = self.transitive_dependents(old_id)
         clash = sorted(set(tainted) & (deps_of_new | {old_id}))
@@ -205,10 +255,23 @@ class DepGraph:
             raise ValueError(
                 f"supersede {old_id}->{new_id} would create a cycle "
                 f"via {clash}; refusing")
-        for child in list(self._children.get(old_id, ())):
-            self.add_edge(feeds=child, depends_on=new_id)
-        return report
-
+        # ---- validation complete; mutate below this line only ----
+        direct = sorted(self._children.get(old_id, ()))
+        for child in direct:
+            self._children[old_id].discard(child)
+            self._parents[child].discard(old_id)
+            self._children[new_id].add(child)
+            self._parents[child].add(new_id)
+        self._nodes[old_id]["state"] = NodeState.SUPERSEDED.value
+        self._nodes[old_id]["invalidation_reasons"].append(reason)
+        hit = self._propagate(
+            new_id, NodeState.REVISED,
+            f"superseded {old_id} -> {new_id}: {reason}")
+        self._set_state(new_id, NodeState.REVISED,
+                        f"supersedes {old_id}: {reason}")
+        return {"seed": old_id, "seed_state": NodeState.SUPERSEDED.value,
+                "reason": reason,
+                "rewired": direct, "invalidated": hit}
     # ------------------------------------------------------------ queries
     def dependents(self, node_id: str) -> list[str]:
         return sorted(self._children.get(node_id, ()))
@@ -238,13 +301,28 @@ class DepGraph:
             queue.extend(self._parents.get(cur, ()))
         return sorted(seen)
 
-    def revalidate(self, node_id: str, reason: str) -> None:
-        """Return a node to VALID after recomputation against current
-        inputs. The sanctioned replacement for direct state pokes;
-        the reason is recorded in the audit trail."""
+    def revalidate(self, node_id: str, reason: str, *,
+                   evidence: str = "") -> None:
+        """Return a node to VALID — only with evidence (A1-3).
+
+        Refuses (RevalidationError, graph unchanged) when:
+          - any transitive upstream is not VALID (a node cannot be
+            healthier than its sickest input), or
+          - no recomputation evidence string is supplied.
+        The reason + evidence are recorded in the audit trail."""
+        if not evidence or not str(evidence).strip():
+            raise RevalidationError(
+                f"revalidate({node_id}) refused: recomputation evidence "
+                f"required (got empty evidence)")
+        worst = self.worst_upstream_state(node_id)
+        if worst != NodeState.VALID.value:
+            raise RevalidationError(
+                f"revalidate({node_id}) refused: worst upstream state "
+                f"is {worst}; revalidate/recompute upstream first")
         n = self._nodes[node_id]
         n["state"] = NodeState.VALID.value
-        n["invalidation_reasons"].append(f"revalidated: {reason}")
+        n["invalidation_reasons"].append(
+            f"revalidated: {reason} | evidence: {evidence}")
 
     def is_valid(self, node_id: str) -> bool:
         return self._nodes[node_id]["state"] == NodeState.VALID.value

@@ -27,13 +27,16 @@ def _bars(n=60, start=100.0, drift=0.001):
 
 def test_graph_invalidation_propagates():
     g = DepGraph()
-    g.add_node("obs:close:NVDA", kind=NodeKind.OBSERVATION)
-    g.add_node("met:ratio:X", kind=NodeKind.METRIC)
-    g.add_node("gate:GATE-01", kind=NodeKind.GATE)
-    g.add_node("verdict:v", kind=NodeKind.VERDICT)
+    # A1-2: value=None nodes are born MISSING; A1-6: linking onto them
+    # taints dependents immediately. Build with real values instead.
+    g.add_node("obs:close:NVDA", kind=NodeKind.OBSERVATION, value=127.53)
+    g.add_node("met:ratio:X", kind=NodeKind.METRIC, value=2.751)
+    g.add_node("gate:GATE-01", kind=NodeKind.GATE, value="pending")
+    g.add_node("verdict:v", kind=NodeKind.VERDICT, value="open")
     g.add_edge(feeds="met:ratio:X", depends_on="obs:close:NVDA")
     g.add_edge(feeds="gate:GATE-01", depends_on="met:ratio:X")
     g.add_edge(feeds="verdict:v", depends_on="gate:GATE-01")
+    assert g.is_valid("verdict:v")  # healthy chain before decay
     rep = g.mark_missing("obs:close:NVDA", "upstream absent in test")
     assert rep["invalidated"] == ["gate:GATE-01", "met:ratio:X", "verdict:v"]
     assert g.get("verdict:v")["state"] == NodeState.INVALIDATED.value
@@ -68,8 +71,9 @@ def test_graph_cycle_detection():
 
 def test_graph_stale_sweep_propagates():
     g = DepGraph()
-    g.add_node("obs:x", kind=NodeKind.OBSERVATION, valid_until="2026-01-01")
-    g.add_node("met:y", kind=NodeKind.METRIC)
+    g.add_node("obs:x", kind=NodeKind.OBSERVATION, value=1.0,
+               valid_until="2026-01-01")
+    g.add_node("met:y", kind=NodeKind.METRIC, value=2.0)
     g.add_edge(feeds="met:y", depends_on="obs:x")
     reps = g.sweep_stale("2026-12-27")
     assert reps and g.get("met:y")["state"] == NodeState.INVALIDATED.value
@@ -212,7 +216,10 @@ def test_get_returns_defensive_copy():
 def test_revalidate_records_audit_reason():
     g = _chain()
     g.set_value("obs:NVDA", 141.83)
-    g.revalidate("gate:G2", "recomputed in test")
+    g.revalidate("obs:NVDA", "refetched", evidence="bars sha test1")
+    g.revalidate("met:ratio", "recomputed", evidence="ratio sha test2")
+    g.revalidate("gate:G2", "recomputed in test",
+                 evidence="recomputed from valid upstreams in test")
     assert g.get("gate:G2")["state"] == NodeState.VALID.value
     assert any(r.startswith("revalidated:")
                for r in g.get("gate:G2")["invalidation_reasons"])
@@ -240,3 +247,106 @@ def test_supersede_refuses_cycle():
         raise AssertionError("cycle-forming supersede accepted")
     except ValueError:
         pass
+
+
+# --------------------------- External audit A1 (round 2) regressions
+# add_node ownership / born-missing / gated revalidate / atomic
+# supersede with rewiring / link-onto-sick-upstream taint.
+
+def test_add_node_defensive_ownership():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    meta = {"k": [1]}
+    node = g.add_node("a", kind=NodeKind.OBSERVATION, value=[1, 2], meta=meta)
+    node["state"] = "missing"          # returned dict is a copy
+    node["value"].append(99)          # mutable value is copied in AND out
+    meta["k"].append(99)              # caller's meta must not alias internals
+    assert g.get("a")["state"] == NodeState.VALID.value
+    assert g.get("a")["value"] == [1, 2]
+    assert g.get("a")["meta"] == {"k": [1]}
+
+
+def test_add_node_none_value_born_missing():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("n", kind=NodeKind.OBSERVATION, value=None)
+    assert g.get("n")["state"] == NodeState.MISSING.value
+
+
+def test_revalidate_requires_evidence_and_valid_upstream():
+    from cockpit.qf5.depgraph import DepGraph as DG, RevalidationError
+    g = DG()
+    g.add_node("obs", kind=NodeKind.OBSERVATION, value=1.0)
+    g.add_node("met", kind=NodeKind.METRIC, value=2.0)
+    g.add_edge(feeds="met", depends_on="obs")
+    g.mark_missing("obs", "gone")
+    for ev in ("", "   "):
+        try:
+            g.revalidate("met", "x", evidence=ev)
+            raise AssertionError("empty-evidence revalidate accepted")
+        except RevalidationError:
+            pass
+    try:
+        g.revalidate("met", "x", evidence="recomputed somehow")
+        raise AssertionError("revalidate over MISSING upstream accepted")
+    except RevalidationError:
+        pass
+    # legitimate chain: repair upstream first, then downstream
+    g.set_value("obs", 1.5)
+    g.revalidate("obs", "refetched", evidence="bars sha abc123")
+    g.revalidate("met", "recomputed", evidence="ratio sha def456")
+    assert g.is_valid("met")
+
+
+def test_supersede_rewires_and_invalidates():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    for nid, k in (("old", "observation"), ("new", "observation"),
+                   ("child", "gate")):
+        g.add_node(nid, kind=k, value=1)
+    g.add_edge(feeds="child", depends_on="old")
+    rep = g.supersede("old", "new", "replace old with new")
+    assert g.dependencies("child") == ["new"]       # obsolete edge gone
+    assert g.dependents("old") == []
+    assert g.get("old")["state"] == NodeState.SUPERSEDED.value
+    assert g.get("child")["state"] == NodeState.INVALIDATED.value
+    assert rep["rewired"] == ["child"]
+
+
+def test_supersede_refusal_is_atomic():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    for nid, k in (("old", "observation"), ("new", "metric"),
+                   ("child", "gate")):
+        g.add_node(nid, kind=k, value=1)
+    g.add_edge(feeds="child", depends_on="old")
+    g.add_edge(feeds="new", depends_on="child")
+    h0 = g.canonical_hash()
+    try:
+        g.supersede("old", "new", "cycle")
+        raise AssertionError("cycle-forming supersede accepted")
+    except ValueError:
+        pass
+    assert g.canonical_hash() == h0  # rejected ops leave hash unchanged
+
+
+def test_add_edge_to_invalid_upstream_taints_dependent():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("obs", kind=NodeKind.OBSERVATION, value=1.0)
+    g.add_node("gate", kind=NodeKind.GATE, value="pending")
+    g.mark_missing("obs", "gone")
+    g.add_edge(feeds="gate", depends_on="obs")
+    assert g.get("gate")["state"] == NodeState.INVALIDATED.value
+    assert not g.is_valid("gate")
+
+
+def test_set_value_none_is_missing_not_revised():
+    from cockpit.qf5.depgraph import DepGraph as DG
+    g = DG()
+    g.add_node("o", kind=NodeKind.OBSERVATION, value=1.0)
+    g.add_node("m", kind=NodeKind.METRIC, value=2.0)
+    g.add_edge(feeds="m", depends_on="o")
+    rep = g.set_value("o", None)
+    assert rep["seed_state"] == NodeState.MISSING.value
+    assert g.get("m")["state"] == NodeState.INVALIDATED.value

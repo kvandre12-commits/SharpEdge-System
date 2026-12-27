@@ -520,11 +520,15 @@ def main() -> int:
         # revalidate() is the sanctioned path — direct _nodes pokes
         # would bypass the audit trail (review defect #1b).
         graph.revalidate("obs:close:NVDA",
-                         "recomputed in this QF5 run (demo revalidation)")
+                         "recomputed in this QF5 run (demo revalidation)",
+                         evidence="obs:close:NVDA value set from Dec 24 session "
+                                  "close this run; upstream-free node")
         for nid in graph.transitive_dependents("obs:close:NVDA"):
             if graph.get(nid)["state"] == "invalidated":
                 graph.revalidate(
-                    nid, "recomputed in this QF5 run from obs:close:NVDA")
+                    nid, "recomputed in this QF5 run from obs:close:NVDA",
+                    evidence="metrics recomputed this run from "
+                             "obs:close:NVDA (Dec 24 close); see metrics.json")
         _vd = {v.gate_id: v.verdict for v in verdicts}
         _unk = sorted(k for k, vv in _vd.items() if vv == "unknown")
         graph.add_node("verdict:four-axis", kind=NodeKind.VERDICT,

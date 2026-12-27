@@ -38,58 +38,83 @@ def evaluate_gates(*, intake_gates, as_of, closes, evdir, graph):
         trigger: bool | None = None
         basis = ""
         if gid == "GATE-02":
-            # primary evidence: committee notice + Lutnick testimony PDF
+            # A2: semantics adjudicated from the hash-bound primary PDF —
+            # no keyword-presence triggering, no hardcoded findings. All
+            # channel details derive from acquired evidence in this run.
+            from .testimony_semantics import adjudicate_testimony
             tst_pdf = (evdir / "GATE02_Lutnick-Testimony-12-17-26.pdf") if evdir else None
             tst_txt = (evdir / "GATE02_testimony_extracted.txt") if evdir else None
             has_pdf = bool(tst_pdf and tst_pdf.exists())
-            has_txt = bool(tst_txt and tst_txt.exists())
-            text = tst_txt.read_text(errors="ignore") if has_txt else ""
-            low = text.lower()
-            transit_hit = "transship" in low
-            subpoena_hit = "subpoena" in low
-            pledge = ("penalties grew" in low or "export control penalties" in low)
-            ev.append(gates_mod.GateEvidence(
-                channel="senate_banking_committee_primary",
-                status="found" if has_pdf else "blocked",
-                detail=("Committee page: Thu Dec 17 2026 9:00 AM Hart 216, "
-                        "'Oversight of U.S. Export Controls'; testimony PDF "
-                        "retrieved (3pp). Prepared statement addresses "
-                        "export-control enforcement ($16M 2024 -> $324M 2025 "
-                        "penalties; BIS praised) but contains NO transshipment "
-                        "pledge specifics, NO Taiwan-delivery subpoena review, "
-                        "NO Megaspeed mention."
-                        if has_pdf else "testimony PDF not in evidence dir"),
-                url="https://www.banking.senate.gov/hearings/oversight-of-u-s-export-controls/",
-                sha256=sha_of(tst_pdf) if has_pdf else ""))
-            ev.append(gates_mod.GateEvidence(
-                channel="hearing_transcript_qa",
-                status="absent",
-                detail="No official transcript/Q&A retrieved via committee "
-                       "transcripts index or govinfo (API POST required, "
-                       "HTTP 405 on GET probe). Prepared testimony alone "
-                       "cannot resolve the trigger; Q&A is where pledges "
-                       "would appear. LinkedIn coverage login-walled — "
-                       "not evidence."))
-            ev.append(gates_mod.GateEvidence(
-                channel="sec_edgar_primary",
-                status="checked_no_hit",
-                detail="No new NVDA 8-K/10-Q filed Dec 10-27 (submissions "
-                       "feed checked: only Form 4 / Form 144). No filing "
-                       "records a hearing outcome or subpoena review."))
-            if has_pdf and (transit_hit or subpoena_hit):
-                trigger = True
-                basis = "Primary testimony contains trigger language."
-            elif has_pdf and pledge:
-                trigger = None
-                basis = ("Hearing OCCURRED (primary sources confirm date/"
-                         "venue/witness). Prepared testimony shows general "
-                         "enforcement posture only; the pack's specific "
-                         "trigger (transshipment pledge + Taiwan subpoena "
-                         "review) is NOT evidenced in the statement and "
-                         "CANNOT be confirmed/refuted without Q&A. "
-                         "Verdict UNKNOWN by doctrine.")
+            if has_pdf:
+                adj = adjudicate_testimony(
+                    pdf_path=tst_pdf,
+                    claimed_txt_path=tst_txt if (tst_txt and tst_txt.exists()) else None)
+                ext = adj.extraction
+                ev.append(gates_mod.GateEvidence(
+                    channel="senate_banking_committee_primary",
+                    status="found" if ext.get("extraction_matches") else "blocked",
+                    detail=(
+                        f"Testimony PDF sha256={ext.get('pdf_sha256','')[:16]}… "
+                        f"pages={ext.get('pages')}; extracted-text match="
+                        f"{ext.get('extraction_matches')}; sentences="
+                        f"{adj.sentences_total}. Conjuncts: "
+                        f"transshipment_pledge={adj.transit.status}, "
+                        f"taiwan_delivery_subpoena_review="
+                        f"{adj.subpoena_taiwan.status}. Quotations: "
+                        f"{adj.transit.quotations[:1]} | "
+                        f"{adj.subpoena_taiwan.quotations[:1]}"),
+                    url="https://www.banking.senate.gov/hearings/oversight-of-u-s-export-controls/",
+                    sha256=ext.get("pdf_sha256", "")))
+                # Q&A channel: derived from evidence-dir contents, not assumed.
+                # A transcript INDEX page is not a transcript: require a
+                # hearing-specific artifact (name carries the hearing
+                # date or Lutnick), else the channel stays absent.
+                qa_files = sorted(
+                    p.name for p in evdir.glob("*transcript*")
+                    if any(k in p.name.lower()
+                           for k in ("lutnick", "12-17", "1217", "export-controls"))) \
+                    if evdir else []
+                ev.append(gates_mod.GateEvidence(
+                    channel="hearing_transcript_qa",
+                    status="found" if qa_files else "absent",
+                    detail=("Transcript artifacts in evidence dir: "
+                            f"{qa_files}" if qa_files else
+                            "No transcript/Q&A artifact in evidence dir; "
+                            "prepared statement alone cannot resolve a "
+                            "Q&A-driven pledge trigger.")))
+                # EDGAR channel: derived from the acquired submissions feed.
+                sub_path = evdir / "sec_submissions_nvda.json" if evdir else None
+                if sub_path and sub_path.exists():
+                    import json as _json
+                    _sub = _json.loads(sub_path.read_text(errors="ignore"))
+                    _recent = (_sub.get("filings") or {}).get("recent") or {}
+                    _forms = [f for f, d in zip(_recent.get("form", []),
+                                                _recent.get("filingDate", []))
+                              if f in ("8-K", "10-Q", "10-K") and d > "2026-12-09"]
+                    ev.append(gates_mod.GateEvidence(
+                        channel="sec_edgar_primary",
+                        status="checked_no_hit" if not _forms else "found",
+                        detail=(f"Acquired submissions feed checked: material "
+                                f"filings after 2026-12-09: {_forms or 'none'}.")))
+                else:
+                    ev.append(gates_mod.GateEvidence(
+                        channel="sec_edgar_primary", status="blocked",
+                        detail="No acquired EDGAR submissions payload in "
+                               "evidence dir this run; channel unavailable "
+                               "— recorded, not assumed."))
+                trigger = True if adj.trigger_supported else None
+                basis = adj.basis + (" Verdict follows adjudication; "
+                                     "UNKNOWN preserved when insufficient."
+                                     if not adj.trigger_supported else "")
             else:
-                basis = "Evidence incomplete; UNKNOWN retained."
+                ev.append(gates_mod.GateEvidence(
+                    channel="senate_banking_committee_primary",
+                    status="blocked",
+                    detail="Testimony PDF absent from evidence dir; "
+                           "primary channel unavailable this run."))
+                trigger = None
+                basis = ("Primary evidence missing/blocked; trigger cannot "
+                         "be adjudicated — UNKNOWN retained (never coerced).")
         elif gid == "GATE-01":
             ev.append(gates_mod.GateEvidence(
                 channel="sec_edgar_primary", status="checked_no_hit",
