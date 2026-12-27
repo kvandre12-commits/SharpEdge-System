@@ -30,8 +30,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from cockpit.quant_forge import (  # noqa: E402
-    adaptive_partition, aggregate, build_plan, multiple_testing, run_distributed,
-    run_plan_local, run_plan_serial, verify_shards, welch_t, weights_for_plan,
+    adaptive_partition, aggregate, build_plan, multiple_testing, onetail_p,
+    run_distributed, run_plan_local, run_plan_serial, verify_shards, welch_t,
+    weights_for_plan,
 )
 from cockpit.quant_kernels import canonical_sha256, kernel_sha256, run_shard  # noqa: E402
 
@@ -164,9 +165,8 @@ def suite() -> dict:
                         "aggregate": aggregate("vwap_backtest", sh)}
     # 4) Options grid 175 — exact, remote-cross-checked via local recompute
     rows = options_rows()
-    ospecs = [{"workload": "options", "shard_index": 0, "shard_count": 1,
-               "units": len(rows), "master_seed": SEED,
-               "params": {"S": 100.0, "r": 0.04, "rows": rows}}]
+    ospecs = build_plan("options", len(rows),
+                        {"S": 100.0, "r": 0.04, "rows": rows}, 1, SEED)
     osh = run_plan_local(ospecs, 1)
     rec["options"] = {"verification": verify_shards("options", osh, ospecs,
                                                     kernel_expected=kernel_sha256()),
@@ -190,32 +190,44 @@ def suite() -> dict:
     rec["walk_forward_200"] = {"verification": verify_shards("walk_forward", wsh, wspecs,
                                                              kernel_expected=kernel_sha256()),
                                "aggregate": aggregate("walk_forward", wsh)}
-    # Multiple-testing family: the 6 workload-level claims.
+    # Multiple-testing family: sampled claims get REAL one-tail z p-values
+    # (the earlier 0.04/0.25/0.6 literals are gone). Two-sided claims use
+    # erfc(|z|/sqrt2). Deterministic identities (options parity) are NOT
+    # sampled tests and are excluded from the family, stated as such.
     ps = {}
     # MC: z of mean vs analytic forward (should be null-ish)
     m = rec["monte_carlo_1m"]["aggregate"]
     se = m["std_terminal"] / math.sqrt(m["count"])
     z = (m["mean_terminal"] - fwd) / se if se else 0.0
     ps["mc_vs_analytic"] = math.erfc(abs(z) / math.sqrt(2.0))
-    # VWAP: mean pnl vs 0 (one-sample, normal approx)
+    # VWAP: mean net pnl > 0 one-tail (normal approx, n=100k)
     v = rec["vwap_100k"]["aggregate"]
-    ps["vwap_mean_net_vs_0"] = math.erfc(
-        abs(v["mean_pnl_net"] / (v["std_pnl_net"] / math.sqrt(v["count"])))
-        / math.sqrt(2.0)) if v["std_pnl_net"] else 1.0
+    z_vw = v["mean_pnl_net"] / (v["std_pnl_net"] / math.sqrt(v["count"])) if v["std_pnl_net"] else 0.0
+    ps["vwap_mean_net_positive"] = onetail_p(z_vw)
     s = rec["stress_100k"]["aggregate"]
-    ps["stress_mean_vs_0"] = math.erfc(
-        abs(s["mean_return"] / (s["std_return"] / math.sqrt(s["count"])))
-        / math.sqrt(2.0)) if s["std_return"] else 1.0
+    z_st = s["mean_return"] / (s["std_return"] / math.sqrt(s["count"])) if s["std_return"] else 0.0
+    ps["stress_mean_positive"] = onetail_p(z_st)
+    # Bootstrap: z of source mean vs 0 using bootstrap-mean std (real SE).
     b = rec["bootstrap_100k"]["aggregate"]
-    lo, hi = b["ci_95"]
-    ps["bootstrap_ci_excludes_0"] = 0.04 if (lo > 0 or hi < 0) else 0.5  # honest coarse bound
-    w = rec["walk_forward_200"]["aggregate"]["oos_mean"]
-    ps["walkforward_oos_positive"] = 0.25 if w > 0 else 0.6
-    ps["options_parity_exact"] = 1.0  # deterministic identity, not a sampled test
+    vals = b["count"]
+    z_boot = (b["mean_of_means"] / (b["source"]["std"] / math.sqrt(b["source"]["size"]))
+              if b["source"]["std"] else 0.0)
+    ps["bootstrap_source_mean_positive"] = onetail_p(z_boot)
+    # Walk-forward: z of OOS mean pnl across windows (windows are the
+    # independent units here, n=200).
+    wf = rec["walk_forward_200"]["aggregate"]
+    oos_vals = [w["oos_score_mean_pnl"] for w in wf["windows"]]
+    sd = statistics.stdev(oos_vals) if len(oos_vals) > 1 else 0.0
+    z_wf = wf["oos_mean"] / (sd / math.sqrt(len(oos_vals))) if sd and oos_vals else 0.0
+    ps["walkforward_oos_positive"] = onetail_p(z_wf)
     rec["multiple_testing"] = multiple_testing(ps)
+    rec["multiple_testing_excluded"] = {
+        "options_parity_exact": "deterministic identity (put-call parity "
+                                "to <1e-9), not a sampled test; excluded "
+                                "from the family by design"}
     rec["welch_vwap_gross_vs_net_note"] = (
-        "gross>net by construction (fees>0); welch available in module for "
-        "gross/net per-backtest arrays in shard payloads")
+        "gross>net by construction (fees>0); welch_t available in module "
+        "for per-backtest gross/net arrays")
     rec["suite_wall_seconds"] = round(time.perf_counter() - t_all, 2)
     save("suite-receipt.json", rec)
     print("suite wall", rec["suite_wall_seconds"], "s ->", OUT / "suite-receipt.json")

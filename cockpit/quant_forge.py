@@ -86,13 +86,80 @@ def adaptive_partition(total: int, weights: list[float]) -> list[int]:
 
 def build_plan(workload: str, total_units: int, params: dict,
                shard_count: int, master_seed: int = DEFAULT_MASTER_SEED) -> list[dict]:
-    """Deterministic spec list. Queue order preserved after any split."""
+    """Deterministic spec list. Queue order preserved after any split.
+
+    Per-shard params are SLICED, never copied verbatim:
+      - ``options`` carries ``params["rows"]``; shard i gets rows[i::]
+        contiguous slice and ``units`` = slice length (the kernel
+        raises on rows/units mismatch, so a verbatim copy would fail
+        loudly on every multi-shard options plan);
+      - ``walk_forward`` seeds each window by GLOBAL window index
+        (kernel: ``params["start_window"]`` + position), so shard i
+        gets ``start_window`` = units before it. Copying params
+        verbatim made every shard regenerate windows 0..k-1
+        (100k suite would have counted 50 windows 4x) — caught
+        live 2026-12-27, regression-tested.
+    All other workloads are unit-homogeneous: params shared, units
+    split by largest remainder.
+    """
     if shard_count < 1:
         raise ValueError("shard_count >= 1")
+    if workload == "options":
+        rows = list(params.get("rows") or [])
+        if len(rows) != total_units:
+            raise ValueError(f"options: len(rows)={len(rows)} != total_units={total_units}")
+        sizes = adaptive_partition(total_units, [1.0] * shard_count)
+        specs, at = [], 0
+        for i, n in enumerate(sizes):
+            p = dict(params); p["rows"] = rows[at:at + n]; at += n
+            specs.append({"workload": workload, "shard_index": i,
+                          "shard_count": shard_count, "units": n,
+                          "master_seed": master_seed, "params": p})
+        return specs
     sizes = adaptive_partition(total_units, [1.0] * shard_count)
-    return [{"workload": workload, "shard_index": i, "shard_count": shard_count,
-             "units": sizes[i], "master_seed": master_seed,
-             "params": dict(params)} for i in range(shard_count)]
+    specs, at = [], int((params or {}).get("start_window", 0))
+    for i, n in enumerate(sizes):
+        p = dict(params)
+        if workload == "walk_forward":
+            p["start_window"] = at
+        at += n
+        specs.append({"workload": workload, "shard_index": i,
+                      "shard_count": shard_count, "units": n,
+                      "master_seed": master_seed, "params": p})
+    return specs
+
+
+def stage_specs(specs: list[dict], sizes: list[int]) -> list[dict]:
+    """Reslice a built plan to new per-slot sizes, preserving per-shard
+    params semantics (options rows re-sliced in queue order;
+    walk_forward start_window offset recomputed). Replaces the old
+    ``{**specs[0], ...}`` rebuild in run_distributed, which silently
+    gave every slot shard 0's params. Pure data transform.
+    """
+    if not specs:
+        raise ValueError("no specs to stage")
+    workload = specs[0]["workload"]
+    total = sum(int(s["units"]) for s in specs)
+    if sum(sizes) != total:
+        raise ValueError(f"stage sizes {sizes} sum != plan total {total}")
+    rows: list | None = None
+    if workload == "options":
+        rows = [r for s in sorted(specs, key=lambda x: x["shard_index"])
+                for r in (s["params"].get("rows") or [])]
+        if len(rows) != total:
+            raise ValueError(f"options rows {len(rows)} != units {total}")
+    base_at = int(specs[0]["params"].get("start_window", 0))
+    out, at = [], 0
+    for i, n in enumerate(sizes):
+        p = dict(specs[0]["params"])
+        if rows is not None:
+            p["rows"] = rows[at:at + n]
+        if workload == "walk_forward":
+            p["start_window"] = base_at + at
+        at += n
+        out.append({**specs[0], "shard_index": i, "shard_count": len(sizes),
+                    "units": n, "params": p})
+    return out
 
 
 # -------------------------------------------------------- local execution
@@ -240,11 +307,9 @@ def run_distributed(specs: list[dict], local_workers: int,
     weights = weights_for_plan(n_local_slots, n_remote_shards,
                                local_units_per_sec, remote_units_per_sec)
     sizes = adaptive_partition(sum(s["units"] for s in specs), weights)
-    # Rebuild corrupt-free specs with the adaptive sizes (same seeds).
-    base = specs[0]
-    alloc = []
-    for i, n in enumerate(sizes):
-        alloc.append({**base, "shard_index": i, "shard_count": len(sizes), "units": n})
+    # Reslice preserving per-shard params (rows / start_window); the old
+    # {**specs[0]} rebuild handed every slot shard 0's params.
+    alloc = stage_specs(specs, sizes)
     local_specs = alloc[:n_local_slots]
     remote_specs = alloc[n_local_slots:]
     t0 = time.perf_counter()
@@ -493,6 +558,11 @@ def welch_t(a: list[float], b: list[float]) -> tuple[float, float]:
     t = (ma - mb) / se if se > 0 else 0.0
     p = math.erfc(abs(t) / math.sqrt(2.0))  # two-sided normal approx
     return t, min(1.0, p)
+
+
+def onetail_p(z: float) -> float:
+    """One-sided upper-tail p for a z-statistic: P(Z > z). Exact via erfc."""
+    return 0.5 * math.erfc(z / math.sqrt(2.0))
 
 
 # --------------------------------------------------------------- handlers
