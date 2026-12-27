@@ -67,6 +67,31 @@ TABLES = {
                   "ORDER BY snapshot_ts, expiry_date, strike"),
         "date_col": 1,
     },
+    # QF-III unseen-instrument tables (discovery universe). WMT was never
+    # touched by QF-I/II; its eras are post-freeze relative to SPY.
+    "wmt_daily": {
+        "db_env": "SPY_DB_PATH",
+        "default_db": "data/spy_truth.db",
+        "query": ("SELECT date, symbol, open, high, low, close, volume FROM bars_daily "
+                  "WHERE symbol='WMT' ORDER BY date"),
+        "date_col": 0,
+    },
+    "wmt_15m": {
+        "db_env": "SPY_DB_PATH",
+        "default_db": "data/spy_truth.db",
+        "query": ("SELECT ts, session_date, open, high, low, close, volume "
+                  "FROM wmt_bars_15m ORDER BY ts"),
+        "date_col": 1,
+    },
+    "wmt_options_snap": {
+        "db_env": "SPY_DB_PATH",
+        "default_db": "data/spy_truth.db",
+        "query": ("SELECT snapshot_ts, session_date, underlying, expiry_date, dte, "
+                  "strike, call_oi, put_oi, call_volume, put_volume, call_gamma, put_gamma "
+                  "FROM options_chain_snapshots WHERE underlying='WMT' "
+                  "ORDER BY snapshot_ts, expiry_date, strike"),
+        "date_col": 1,
+    },
 }
 
 
