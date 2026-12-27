@@ -121,3 +121,19 @@ def test_kernel_file_byte_identical_mirror():
     assert mirror.is_file()
     import hashlib
     assert hashlib.sha256(mirror.read_bytes()).hexdigest() == kernel_sha256()
+
+
+def test_canonical_hash_ignores_placement_metadata():
+    # Identical computation on a different host must hash identically:
+    # worker hostname/python/machine and compute time are placement.
+    s = spec("monte_carlo", 5000, MC)
+    a = run_shard(s)
+    b = dict(a)
+    b["worker"] = {"hostname": "runnervm999", "machine": "x86_64",
+                   "python": "3.14.4", "numpy": "2.4.4"}
+    b["compute_seconds"] = 999.9
+    assert canonical_sha256(a) == canonical_sha256(b)
+    # ...but the numbers themselves still bind the hash:
+    import json as _j
+    c = _j.loads(_j.dumps(a)); c["result"]["sum"] += 1.0
+    assert canonical_sha256(a) != canonical_sha256(c)
