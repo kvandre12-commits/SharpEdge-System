@@ -51,6 +51,8 @@ def audit_table(con: sqlite3.Connection, table: str, *, date_col: str,
                 where: str = "") -> dict:
     """Full coverage audit for one table (optionally filtered)."""
     full = f"{table} {where}".strip()
+    # filter composition: parenthesize the caller's WHERE and AND our probes
+    filt = f"({where[5:].strip()})" if where.upper().startswith("WHERE ") else None
     n_rows = con.execute(f"SELECT COUNT(*) FROM {full}").fetchone()[0]
     sessions = [r[0] for r in con.execute(
         f"SELECT DISTINCT {date_col} FROM {full} ORDER BY 1")]
@@ -60,13 +62,15 @@ def audit_table(con: sqlite3.Connection, table: str, *, date_col: str,
     null_rates = {}
     cols = [c[1] for c in con.execute(f"PRAGMA table_info({table})")]
     for c in (coverage_cols or cols):
+        cond = f"{c} IS NULL" if filt is None else f"{filt} AND {c} IS NULL"
         nulls = con.execute(
-            f"SELECT COUNT(*) FROM {full} WHERE {c} IS NULL").fetchone()[0]
+            f"SELECT COUNT(*) FROM {table}" + (f" WHERE {cond}" if filt else f" WHERE {cond}")).fetchone()[0]
         zeros = 0
         if c not in ("date", "ts", "session_date", "snapshot_ts"):
             try:
+                condz = f"{c} = 0" if filt is None else f"{filt} AND {c} = 0"
                 zeros = con.execute(
-                    f"SELECT COUNT(*) FROM {full} WHERE {c} = 0").fetchone()[0]
+                    f"SELECT COUNT(*) FROM {table} WHERE {condz}").fetchone()[0]
             except sqlite3.Error:
                 zeros = None
         null_rates[c] = {"nulls": nulls, "zeros": zeros,
