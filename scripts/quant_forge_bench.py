@@ -164,7 +164,7 @@ def suite() -> dict:
                         "aggregate": aggregate("vwap_backtest", sh)}
     # 4) Options grid 175 — exact, remote-cross-checked via local recompute
     rows = options_rows()
-    ospecs = [{"workload": "options", "shard_index": i, "shard_count": 1,
+    ospecs = [{"workload": "options", "shard_index": 0, "shard_count": 1,
                "units": len(rows), "master_seed": SEED,
                "params": {"S": 100.0, "r": 0.04, "rows": rows}}]
     osh = run_plan_local(ospecs, 1)
