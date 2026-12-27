@@ -2,10 +2,13 @@
 """QUANT FORGE II — real-data research driver (items 5, 6, 8).
 
 Protocol (frozen BEFORE touching holdout):
-  1. TRAIN (frozen split): fit nothing tunable except where stated
-     (vol-regime terciles from train; VWAP has no fitted params).
-  2. VALIDATION: purged walk-forward folds evaluated with train-frozen
-     parameters. Embargo enforced by dataset splits + fold embargo.
+  1. TRAIN (frozen split): vol-regime terciles are derived from the
+     series under test (train terciles on train, validation terciles
+     on validation) -- the regime BREAKDOWN is descriptive; the MT-
+     claimed overall BH statistic is tercile-independent. VWAP has
+     no fitted params.
+  2. VALIDATION: purged walk-forward folds evaluated with parameters
+     frozen from step 1 (VWAP: none to freeze).
   3. HOLDOUT: evaluated exactly once via evaluate_holdout() (logged
      in the manifest), with parameters frozen from steps 1-2.
   4. Claim family: every hypothesis gets a p-value; Bonferroni + BH
@@ -94,8 +97,8 @@ def run(dataset_name="spy-2026-12-27", probe_only=False):
     ps = {}
     ps["vwap_mean_net_positive"] = 0.5 * math.erfc(vwap_val["z_mean_net"] / math.sqrt(2.0))
 
-    # ---- 2. vol-regime (train-frozen terciles applied naturally by
-    #         evaluating train and validation separately) -------------
+    # ---- 2. vol-regime (terciles derived per-series; the MT claim
+    #         uses the tercile-independent overall BH statistic) ------
     reg_train = vol_regime_study(d_train)
     reg_val = vol_regime_study(d_val)
     rec["vol_regime_daily"] = {"train": reg_train, "validation": reg_val}
