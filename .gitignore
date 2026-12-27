@@ -19,3 +19,6 @@ venv/
 .DS_Store
 *.swp
 *.swo
+
+# QF-II frozen dataset payloads (manifests committed; payloads regenerable via freeze_dataset)
+data/frozen/*/*.jsonl
