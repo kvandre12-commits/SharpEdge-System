@@ -327,8 +327,12 @@ def run_shard(spec: dict) -> dict:
 # Fields excluded from the canonical hash: timing/placement metadata
 # varies between identical computations and must NOT break the
 # determinism guarantee (same spec -> same numbers -> same hash).
-_EPHEMERAL = {"shard_sha256", "compute_seconds", "_slot", "_wall_seconds",
-              "_where", "_job_id"}
+# "worker" carries hostname/python — placement, not computation. The
+# numpy version still binds determinism via the numbers themselves
+# (identical seeds+kernel => identical results iff RNG streams match;
+# drift shows up as a numeric mismatch, not a silent pass).
+_EPHEMERAL = {"shard_sha256", "compute_seconds", "worker", "_slot",
+              "_wall_seconds", "_where", "_job_id"}
 
 
 def canonical_sha256(shard: dict) -> str:
