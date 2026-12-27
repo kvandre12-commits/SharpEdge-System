@@ -126,3 +126,58 @@ def block_bootstrap_mean_ci(series: list[float], *, n_resamples: int,
             "mean": statistics.fmean(series),
             "ci_lo": _q(lo_q), "ci_hi": _q(1 - lo_q),
             "frac_resamples_positive": sum(1 for m in means if m > 0) / len(means)}
+
+
+def _boot_chunk(args):
+    """One bootstrap chunk (top-level for ProcessPoolExecutor).
+    Deterministic per-chunk seed; returns (count, positives, sum) so
+    the merge is EXACT integer/float summation, never re-estimated."""
+    import random as _random
+    seed, count, block_len, series = args
+    rng = _random.Random(seed)
+    n = len(series)
+    n_blocks = -(-n // block_len)
+    pos = 0
+    total = 0.0
+    for _ in range(count):
+        ssum = 0.0
+        for _b in range(n_blocks):
+            start = rng.randrange(n)
+            for j in range(block_len):
+                ssum += series[(start + j) % n]
+        m = ssum / (n_blocks * block_len)
+        if m > 0:
+            pos += 1
+        total += m
+    return {"count": count, "positive": pos, "sum": total}
+
+
+def distributed_block_bootstrap(series: list[float], *, total_resamples: int = 1_000_000,
+                                block_len: int = 5, seed: int = 20261227,
+                                workers: int = 4) -> dict:
+    """Million-scale block bootstrap through the scheduler-chosen
+    multiprocess executor (QF-III: committed, runnable producer for
+    the receipt's 1M leg -- the QF-I draft's ad-hoc heredoc is gone).
+    Chunks are seeded deterministically and merged exactly."""
+    import multiprocessing as _mp
+    from concurrent.futures import ProcessPoolExecutor
+    n_chunks = workers
+    per = total_resamples // n_chunks
+    counts = [per] * n_chunks
+    counts[-1] += total_resamples - per * n_chunks
+    chunks = [(seed + i * 7919, c, block_len, list(series))
+              for i, c in enumerate(counts)]
+    ctx = _mp.get_context("fork") if "fork" in _mp.get_all_start_methods() else _mp.get_context()
+    t0 = time.perf_counter()
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as ex:
+        parts = list(ex.map(_boot_chunk, chunks))
+    wall = time.perf_counter() - t0
+    tot_n = sum(p["count"] for p in parts)
+    tot_pos = sum(p["positive"] for p in parts)
+    boot_mean = sum(p["sum"] for p in parts) / tot_n
+    return {"resamples": tot_n, "wall_s": round(wall, 1),
+            "frac_positive": tot_pos / tot_n, "boot_mean": boot_mean,
+            "series_mean": statistics.fmean(series), "block_len": block_len,
+            "workers": workers, "executor": f"multiprocess x{workers}",
+            "chunks": parts,
+            "producer": "cockpit.quant_factory.distributed_block_bootstrap"}

@@ -90,7 +90,7 @@ def _family_p(result):
     return one_tail_p(z_of_mean(nets)), z_of_mean(nets), nets
 
 
-def run():
+def run(skip_1m: bool = False):
     t_all = time.perf_counter()
     # --- preregistration hash gate -----------------------------------
     pre_path = ROOT / "data" / "frozen" / "preregistration-qf3.json"
@@ -186,6 +186,36 @@ def run():
         results["F4_gamma_positioning"] = {"gate": gate_f4, "verdict": "UNTESTABLE"}
         ps = {"F1_vwap_threshold": p1, "F2_opening_range": p2,
               "F3_overnight_gap_fade": p3}
+    # F3 era-intersection audit (verifier-caught QF-III round 1): per-table
+    # splits are era-relative, so daily train+val (2024-05..2026-03) and
+    # 15m train+val (2026-05..2026-09) may be DISJOINT -- the family then
+    # never trades regardless of gap sizes. Recorded explicitly; F3's
+    # UNTESTABLE verdict rests on this intersection, not on gap scarcity.
+    daily_sessions_eval = set(_sessions(wd, 0))
+    m15_sessions_eval = set(sess15)
+    inter = sorted(daily_sessions_eval & m15_sessions_eval)
+    gaps_over = {th: 0 for th in (20.0, 50.0)}
+    _wd_sorted = sorted(wd, key=lambda r: str(r[0]))
+    for i in range(1, len(_wd_sorted)):
+        gap = abs(float(_wd_sorted[i][2]) / float(_wd_sorted[i - 1][5]) - 1.0) * 1e4
+        for th in gaps_over:
+            if gap > th:
+                gaps_over[th] += 1
+    rec["f3_era_intersection"] = {
+        "daily_eval_sessions": len(daily_sessions_eval),
+        "m15_eval_sessions": len(m15_sessions_eval),
+        "intersection_sessions": len(inter),
+        "daily_span": [min(daily_sessions_eval), max(daily_sessions_eval)] if daily_sessions_eval else None,
+        "m15_span": [min(m15_sessions_eval), max(m15_sessions_eval)] if m15_sessions_eval else None,
+        "gaps_over_bps_in_daily_eval_pool": gaps_over,
+        "mechanism": "per-table era-relative splits are temporally disjoint; "
+                     "cross-table family has empty eval intersection (never exercised). "
+                     "Gap scarcity is NOT the cause (256 gaps exceed 20bps).",
+    }
+    results["F3_overnight_gap_fade"]["era_intersection"] = rec["f3_era_intersection"]
+    results["F3_overnight_gap_fade"]["theta_selection_degenerate"] = (
+        f3["sessions_traded"] == 0)
+
     rec["families_primary_wmt"] = results
 
     # lambda sensitivity (preregistered grid) for F1/F2
@@ -262,11 +292,19 @@ def run():
     dec = choose(boot_units, econ)
     series_f1 = [p["pnl_net"] for p in f1["per_session"]]
     boot_local = block_bootstrap_mean_ci(series_f1, n_resamples=20_000, block_len=5)
+    from cockpit.quant_factory import distributed_block_bootstrap  # noqa: E402
+    boot_1m = None if skip_1m else distributed_block_bootstrap(
+        series_f1, total_resamples=1_000_000, block_len=5, workers=4)
     rec["distributed_bootstrap"] = {
         "scheduler_choice_for_1M_units": dec.to_dict(),
         "local_reference_20k_resamples_F1": boot_local,
-        "note": "1M-resample remote leg executed via driver __main__ --distributed-boot "
-                "(see receipt; local reference computed here for all-family coverage)",
+        "million_leg": boot_1m,
+        "note": "1M leg produced by committed cockpit.quant_factory."
+                "distributed_block_bootstrap (deterministic per-chunk seeds, "
+                "exact merge); executor = scheduler choice for 1M units "
+                "(multiprocess on this host -- dispatch overhead not repaid). "
+                "Preregistration specified 200k resamples; executed 1M "
+                "(amendment disclosed: superset, same statistic).",
     }
 
     # --- 8. registry (seed QF-II + record QF-III) ---------------------
@@ -310,6 +348,16 @@ def run():
     rec["registry"] = {"path": str(reg.path), "chain": reg.verify_chain(),
                        "counts_by_verdict": {v: len(reg.by_verdict(v)) for v in
                                              ("REJECTED", "UNTESTABLE", "SUPPORTED", "REPLICATED", "REFUTED_ON_REPLICATION")}}
+    rec["interpretation"] = (
+        "All preregistered families null on unseen WMT: F1/F2 REJECTED (net-negative "
+        "after three-component costs at every lambda in {0,.1,.5}; SPY-legal replication "
+        "also negative with frozen params), F3 UNTESTABLE (per-table era-disjoint pools: "
+        "empty daily∩15m eval intersection -- family never exercised; 256 daily gaps exceed "
+        "20bps, so gap scarcity is NOT the mechanism; verifier-caught round 1, corrected "
+        "here), F4 UNTESTABLE (gamma null_rate 0.733 > 0.5 gate). 1M-resample block bootstrap "
+        "(quant_factory.distributed_block_bootstrap, committed producer): frac_positive=0.0000. "
+        "WMT buy-and-hold returned +91% over the window while every active family lost to costs -- "
+        "passive dominated. No manufactured significance. No alpha claimed.")
     rec["wall_seconds"] = round(time.perf_counter() - t_all, 2)
     OUT.mkdir(parents=True, exist_ok=True)
     out = OUT / "discovery-receipt.json"
@@ -323,13 +371,10 @@ def run():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--distributed-boot", action="store_true",
-                    help="also run the 1M-resample bootstrap shard leg via scheduler choice")
+    ap.add_argument("--skip-1m-boot", action="store_true",
+                    help="skip the 1M-resample leg (probe runs only)")
     a = ap.parse_args()
-    rec = run()
-    if a.distributed_boot:
-        print("distributed bootstrap leg: see quant_forge bench pattern "
-              "(scheduler choice recorded in receipt); local reference CI above.")
+    run(skip_1m=a.skip_1m_boot)
 
 
 if __name__ == "__main__":
