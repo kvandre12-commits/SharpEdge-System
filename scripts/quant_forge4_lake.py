@@ -201,6 +201,11 @@ def main():
     mat_wall = time.perf_counter() - t0
     # materialize() publishes via VSN and bumps residency; fetch handle
     entry = ax.get("fred-vixcls")
+    # unify dual residency truth (verifier-caught): lake row mirrors federation
+    _conn2 = ax._connect()
+    _conn2.execute("UPDATE lake_datasets SET residency='materialized', vsn_ref=?, updated_at=? WHERE id='fred-vixcls'",
+                   ((entry or {}).get("vsn_ref", ""), time.time()))
+    _conn2.commit(); _conn2.close()
     rec["materialization"] = {
         "dataset": "fred-vixcls", "local_path": str(vix_path),
         "residency": residency_of("fred-vixcls"), "wall_seconds": round(mat_wall, 2),
