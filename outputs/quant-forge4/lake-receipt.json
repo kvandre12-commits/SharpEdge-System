@@ -1,0 +1,261 @@
+{
+  "operation": "QUANT FORGE IV \u2014 Project Alexandria Financial",
+  "sources_considered": {
+    "fred": {
+      "license": "public_domain (mostly; per-series restrictions noted)",
+      "cost": "free",
+      "verified_live": true
+    },
+    "local_spy_truth": {
+      "license": "internal (operator pipelines; yfinance/Alpaca terms as ingested)",
+      "cost": "already held",
+      "verified_live": true
+    },
+    "stooq": {
+      "license": "free for personal use (per stooq.com terms)",
+      "cost": "free",
+      "verified_live": false
+    },
+    "alpaca_data": {
+      "license": "free tier with account; redistribution restricted",
+      "cost": "free tier / paid tiers (NOT approved -- listed only)",
+      "verified_live": false
+    }
+  },
+  "audit_tables": {
+    "bars_dailyWHERE symbol='SPY'": {
+      "rows": 595,
+      "sessions": 595,
+      "era": {
+        "first": "2024-01-31",
+        "last": "2026-06-15"
+      },
+      "weekday_missing": 24
+    },
+    "bars_dailyWHERE symbol='WMT'": {
+      "rows": 579,
+      "sessions": 579,
+      "era": {
+        "first": "2024-05-28",
+        "last": "2026-09-17"
+      },
+      "weekday_missing": 24
+    },
+    "spy_bars_15m(all)": {
+      "rows": 10972,
+      "sessions": 362,
+      "era": {
+        "first": "2025-01-02",
+        "last": "2026-06-15"
+      },
+      "weekday_missing": 16
+    },
+    "wmt_bars_15m(all)": {
+      "rows": 2087,
+      "sessions": 80,
+      "era": {
+        "first": "2026-05-27",
+        "last": "2026-09-18"
+      },
+      "weekday_missing": 3
+    },
+    "options_chain_snapshotsWHERE underlying='SPY'": {
+      "rows": 14166,
+      "sessions": 79,
+      "era": {
+        "first": "2026-02-04",
+        "last": "2026-05-21"
+      },
+      "weekday_missing": 4
+    },
+    "options_chain_snapshotsWHERE underlying='WMT'": {
+      "rows": 4386,
+      "sessions": 77,
+      "era": {
+        "first": "2026-05-27",
+        "last": "2026-09-18"
+      },
+      "weekday_missing": 6
+    }
+  },
+  "cataloged_local": [
+    "spy-daily-extract",
+    "spy-15m-extract",
+    "wmt-options-extract",
+    "spy-frozen-qf2-CONSUMED"
+  ],
+  "fred_fetches": {
+    "VIXCLS": {
+      "dataset_id": "fred-vixcls",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS",
+      "bytes": 162445,
+      "fetch_seconds": 3.65,
+      "sha256": "cf6bc2f85bd2bf7c",
+      "rows": 9647,
+      "coverage": [
+        "1990-01-02",
+        "2026-12-23"
+      ],
+      "residency_after_register": "remote_only"
+    },
+    "DGS10": {
+      "dataset_id": "fred-dgs10",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10",
+      "bytes": 269835,
+      "fetch_seconds": 3.44,
+      "sha256": "d9484ed287ccb69d",
+      "rows": 16951,
+      "coverage": [
+        "1962-01-02",
+        "2026-12-22"
+      ],
+      "residency_after_register": "remote_only"
+    }
+  },
+  "materialization": {
+    "dataset": "fred-vixcls",
+    "local_path": "/data/data/com.termux/files/home/work/qf4/data/alexandria/incoming/fred-vixcls-r1798340529/fred-vixcls.bin",
+    "residency": "materialized",
+    "wall_seconds": 4.03,
+    "vsn_ref": "se://local/job-alexandria-fred-vixcls-1798340529-result@d6cd440c1b662d17",
+    "method": "urllib fetch failed (RuntimeError); staged curl-fetched bytes through federation hash-check instead",
+    "verified": "sha256 re-checked in materialize(); mismatch refuses (federation contract)"
+  },
+  "materialized_rows_parsed": 9647,
+  "intersection_gates": {
+    "spy_daily_x_15m": {
+      "testable": true,
+      "problems": [],
+      "window": [
+        "2025-01-02",
+        "2026-06-15"
+      ],
+      "weekdays": 378,
+      "datasets": [
+        "spy-daily-extract",
+        "spy-15m-extract"
+      ]
+    },
+    "wmt_daily_x_options": {
+      "testable": true,
+      "problems": [],
+      "window": [
+        "2026-05-27",
+        "2026-09-17"
+      ],
+      "weekdays": 82,
+      "datasets": [
+        "wmt_daily",
+        "wmt-options-extract"
+      ]
+    },
+    "wmt_15m_x_options": {
+      "testable": true,
+      "problems": [],
+      "window": [
+        "2026-05-27",
+        "2026-09-18"
+      ],
+      "weekdays": 83,
+      "datasets": [
+        "wmt_15m",
+        "wmt-options-extract"
+      ]
+    },
+    "spy_x_fred_vix": {
+      "testable": true,
+      "problems": [],
+      "window": [
+        "2024-01-31",
+        "2026-06-15"
+      ],
+      "weekdays": 619,
+      "datasets": [
+        "spy-daily-extract",
+        "fred-vixcls"
+      ]
+    },
+    "wmt_x_fred_vix": {
+      "testable": true,
+      "problems": [],
+      "window": [
+        "2024-05-28",
+        "2026-09-17"
+      ],
+      "weekdays": 603,
+      "datasets": [
+        "wmt_daily",
+        "fred-vixcls"
+      ]
+    },
+    "all_four_classes_wmt": {
+      "testable": true,
+      "problems": [],
+      "window": [
+        "2026-05-27",
+        "2026-09-17"
+      ],
+      "weekdays": 82,
+      "datasets": [
+        "wmt_daily",
+        "wmt_15m",
+        "wmt-options-extract",
+        "fred-vixcls"
+      ]
+    }
+  },
+  "f3_f4_resolution": {
+    "F3_gap_fade": "RESOLVED at data level: wmt_daily (2024-05-28..2026-09-17) now aligns with wmt_15m era (2026-05-27..) in the LAKE catalog -- the QF-III per-table-split intersection failure is detectable pre-hoc by wmt_daily_x_options / all_four_classes gates. NOTE: hypothesis NOT resurrected (requires separate preregistered replication protocol).",
+    "F4_gamma": "Coverage quantified: WMT gamma sessions=61/77 (null .733 overall is row-level; session-level coverage passes a session-based gate). SPY remains dead (null .927). Quotes still absent everywhere -- GEX tradability remains untestable; positioning-information tests remain possible."
+  },
+  "pit_demo": {
+    "as_of_2020_01_01_rows": 7827,
+    "note": "latest-vintage CSV: observation-date bound only (no ALFRED vintages without free API key -- upgrade path recorded, not faked)"
+  },
+  "vix_coverage_profile": {
+    "VIXCLS": {
+      "n": 9647,
+      "missing": 0,
+      "null": 0,
+      "zero": 0,
+      "value": 9647,
+      "null_rate": 0.0
+    }
+  },
+  "scheduled_compute_demo": {
+    "choice_for_1M_units": "serial",
+    "reason": "predicted wall: serial=1.62s, multiprocess=2.56s, remote=30.09s; 1000000 units below serial/mp crossover (inf); spawn overhead not repaid",
+    "crossovers": {
+      "serial_to_mp": null,
+      "mp_to_remote": 13210787
+    },
+    "crossover_note": "None = crossover at infinity (strategy never repays overhead at measured economics)"
+  },
+  "federation_stats": {
+    "total": 2,
+    "by_class": {
+      "usable": 2
+    },
+    "by_residency": {
+      "materialized": {
+        "count": 1,
+        "remote_bytes": 162445
+      },
+      "remote_only": {
+        "count": 1,
+        "remote_bytes": 269835
+      }
+    },
+    "phone_note": "catalog+previews local; payloads remote/cached/materialized per-entry"
+  },
+  "cost_ledger": {
+    "fred-dgs10": {
+      "acquisition": 2158680.0
+    },
+    "fred-vixcls": {
+      "acquisition": 1299560.0,
+      "storage": 162445.0
+    }
+  },
+  "wall_seconds": 11.76
+}

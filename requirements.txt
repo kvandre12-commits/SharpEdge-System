@@ -1,3 +1,7 @@
 pandas>=2.0.0
 yfinance>=0.2.40
 requests
+
+# Optional: Alexandria contact-sheet rendering (visual tooling only;
+# lake/federation paths never import it)
+Pillow
