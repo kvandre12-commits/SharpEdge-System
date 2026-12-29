@@ -3,14 +3,36 @@ import os
 import urllib.request
 import urllib.error
 import textwrap
+from pathlib import Path
 
 MAX = 1900  # keep buffer under 2000
 WEBHOOK = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+DEFAULT_WEBHOOK_FILE = Path(__file__).resolve().parents[1] / ".operator" / "discord_webhook_url"
+
+
+def resolve_webhook(webhook_file: Path | None = None) -> str:
+    """Prefer the environment, then fall back to the private operator file."""
+    if WEBHOOK:
+        return WEBHOOK
+
+    path = webhook_file or DEFAULT_WEBHOOK_FILE
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
 
 def _post(content: str):
+    webhook = resolve_webhook()
+    if not webhook:
+        raise RuntimeError(
+            "Discord webhook missing: set DISCORD_WEBHOOK_URL or create "
+            f"{DEFAULT_WEBHOOK_FILE}"
+        )
+
     payload = json.dumps({"content": content}).encode("utf-8")
     req = urllib.request.Request(
-        WEBHOOK,
+        webhook,
         data=payload,
         headers={"Content-Type": "application/json", "User-Agent": "SharpEdge-System/1.0"},
         method="POST",
