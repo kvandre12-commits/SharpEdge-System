@@ -108,6 +108,80 @@ def session_packet(source: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
     }
 
 
+def _bollinger_widths(closes: list[float], window: int = 20) -> list[float]:
+    widths = []
+    for end in range(window, len(closes) + 1):
+        sample = closes[end - window : end]
+        middle = sum(sample) / window
+        if not middle:
+            widths.append(0.0)
+            continue
+        variance = sum((value - middle) ** 2 for value in sample) / window
+        widths.append((4 * variance**0.5) / middle)
+    return widths
+
+
+def _quantile(values: list[float], q: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    pos = (len(ordered) - 1) * q
+    low = int(pos)
+    high = min(low + 1, len(ordered) - 1)
+    if low == high:
+        return ordered[low]
+    frac = pos - low
+    return ordered[low] + (ordered[high] - ordered[low]) * frac
+
+
+def volatility_read(packet: dict[str, Any]) -> dict[str, Any]:
+    """Realized-vol read on the session's completed 5m closes.
+
+    Mirrors cockpit/setups.read_volatility_structure (Bollinger-width slope
+    + compression vs own history) so the card you trade off carries the same
+    vol language as the cockpit. Advisory context only: nothing gates on it.
+    """
+    closes = [float(bar["close"]) for bar in packet.get("regular_5m", [])]
+    bars = packet.get("regular_5m", [])
+    widths = _bollinger_widths(closes)
+    if len(widths) < 4:
+        return {"volatility_state": "unknown", "volatility_context": "vol unknown (insufficient 5m history)"}
+    width_now = widths[-1]
+    history = widths[-50:]
+    threshold = _quantile(history, 0.2)
+    compression = width_now <= threshold
+    slope = width_now - widths[-4]
+    # Mirror cockpit/setups.read_volatility_structure exactly: squeeze needs
+    # compression AND a narrow 8-bar channel (<0.3% of spot).
+    channel = bars[-8:] if len(bars) >= 8 else bars
+    last_close = closes[-1] if closes else 0.0
+    channel_pct = 0.0
+    if channel and last_close:
+        channel_pct = (max(float(b["high"]) for b in channel) - min(float(b["low"]) for b in channel)) / last_close
+    narrow_channel = bool(channel) and channel_pct < 0.003
+    if compression and narrow_channel:
+        state = "squeeze"
+    elif slope < -0.0005:
+        state = "contraction"
+    elif slope > 0.0005:
+        state = "expansion"
+    else:
+        state = "normal"
+    width_pct = width_now * 100
+    context = f"vol {state} (BB width {width_pct:.2f}%"
+    if compression:
+        context += ", compressed vs own history"
+    context += ")"
+    return {
+        "volatility_state": state,
+        "volatility_context": context,
+        "bollinger_width_pct": round(width_pct, 3),
+        "volatility_compressed": compression,
+    }
+
+
 def above_vwap(packet: dict[str, Any]) -> bool:
     bars = packet["regular_5m"]
     value = packet["vwap"]
@@ -133,9 +207,14 @@ def evaluate(
     pm_high = spy["premarket_high"]
     pm_low = spy["premarket_low"]
     gate = max(value for value in (pm_high, pdl) if value is not None)
+    vol = volatility_read(spy)
     base = {
         "checked_at": now.isoformat(),
         "spot": spy["last"],
+        "volatility_state": vol["volatility_state"],
+        "volatility_context": vol["volatility_context"],
+        "bollinger_width_pct": vol.get("bollinger_width_pct"),
+        "volatility_compressed": vol.get("volatility_compressed"),
         "premarket_high": pm_high,
         "premarket_low": pm_low,
         "vwap": spy["vwap"],
@@ -222,11 +301,18 @@ def notification_text(card: dict[str, Any]) -> tuple[str, str]:
         return "SharpEdge BEAR card activated", f"SPY {spot:.2f} | fail < {card['invalidation']:.2f} | targets {targets} | operator decision required"
     if state == "bear_completed_no_chase":
         return "SharpEdge downside target completed", f"SPY {spot:.2f} | first bear target already passed; no-chase card"
-    return "SharpEdge upside target completed", f"SPY {spot:.2f} | confirmation arrived after target; no-chase card"
+    if state == "bull_completed_no_chase":
+        return "SharpEdge upside target completed", f"SPY {spot:.2f} | confirmation arrived after target; no-chase card"
+    if state == "bear_completed_no_chase_unplanned":
+        return "SharpEdge downside move \u2014 no plan was published", f"SPY {spot:.2f} | price reached the first downside objective, but SharpEdge never issued an activation. Retrospective note, NOT a completed trade. Human decides."
+    if state == "bull_completed_no_chase_unplanned":
+        return "SharpEdge upside move \u2014 no plan was published", f"SPY {spot:.2f} | price reached the objective, but SharpEdge never issued an activation. Retrospective note, NOT a completed trade. Human decides."
+    return "SharpEdge status", f"SPY {spot if isinstance(spot, (int, float)) else '--'} | {state}"
 
 
 def discord_text(card: dict[str, Any]) -> str:
     title, content = notification_text(card)
+    vol_line = f"{card.get('volatility_context') or 'vol unknown'}\n" if card.get("volatility_state") else ""
     evidence = card.get("evidence") or []
     if isinstance(evidence, list):
         evidence_text = "\n".join(f"- {item}" for item in evidence)
@@ -235,6 +321,7 @@ def discord_text(card: dict[str, Any]) -> str:
     return (
         f" **{title}**\n"
         f"{content}\n\n"
+        f"{vol_line}"
         f"**Evidence**\n{evidence_text}\n\n"
         f"Checked: `{card.get('checked_at')}`\n"
         "**Read-only alert — no broker action was placed.**"
@@ -370,6 +457,19 @@ def run(args: argparse.Namespace) -> None:
                 pdh=args.pdh,
                 downside_intermediate=args.downside_intermediate,
             )
+            state = load_state(state_path)
+            notified = set(state.get("notified_states") or [])
+            # receipts-before-claims: a *_completed_no_chase card is only honest if the
+            # matching *_activated actually fired first. With no prior activation on
+            # record, "target completed" is hindsight, not a trade -- relabel it truthfully.
+            if card["state"] in ("bear_completed_no_chase", "bull_completed_no_chase"):
+                activation = card["state"].replace("completed_no_chase", "activated")
+                if activation not in notified:
+                    card = {
+                        **card,
+                        "state": card["state"] + "_unplanned",
+                        "reason": "completion detected with no prior activation on record -- retrospective note, not a completed trade",
+                    }
             write_json(output_path, card)
             episode_db = getattr(args, "episode_db", None)
             if episode_db and isinstance(card.get("spot"), (int, float)) and not isinstance(card.get("spot"), bool):
@@ -380,13 +480,13 @@ def run(args: argparse.Namespace) -> None:
                     error_path.parent.mkdir(parents=True, exist_ok=True)
                     with error_path.open("a", encoding="utf-8") as stream:
                         stream.write(json.dumps({"checked_at": now.isoformat(), "error": str(ledger_exc)}) + "\n")
-            state = load_state(state_path)
-            notified = set(state.get("notified_states") or [])
             alert_states = {
                 "bull_activated",
                 "bear_activated",
                 "bull_completed_no_chase",
                 "bear_completed_no_chase",
+                "bull_completed_no_chase_unplanned",
+                "bear_completed_no_chase_unplanned",
             }
             if card["state"] in alert_states and card["state"] not in notified:
                 delivery = deliver(card, args)

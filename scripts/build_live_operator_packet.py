@@ -85,6 +85,18 @@ def map_state(card: dict[str, Any]) -> dict[str, Any]:
             "target_label": f"Downside targets {_travel(targets)}",
             "targets": targets, "invalidation": inval, "status": "activated",
         }
+    if state in ("bull_completed_no_chase_unplanned", "bear_completed_no_chase_unplanned"):
+        bias = "BULL" if state.startswith("bull") else "BEAR"
+        return {
+            "gate": "BLOCK", "bias": bias, "score": 0, "strength": 0.0,
+            "setup_tag": f"{bias} objective reached but NO PLAN was published",
+            "setup_bias": "No activation was ever issued; retrospective only, not a completed plan. Stand down.",
+            "supporting": ev_list,
+            "warnings": ["No activation card was published before this objective",
+                         "Retrospective note, not a completed trade", reason or ""],
+            "target_label": f"Retrospective {_travel(targets)}",
+            "targets": targets, "invalidation": inval, "status": "unplanned_retrospective",
+        }
     if state in ("bull_completed_no_chase", "bear_completed_no_chase"):
         bias = "BULL" if state.startswith("bull") else "BEAR"
         return {
@@ -157,7 +169,7 @@ def assemble_live_packet(
         "setup_bias": m["setup_bias"],
         "balance_state": "live_activation_engine",
         "balance_label": card.get("state", "waiting"),
-        "volatility_state": "undetermined",
+        "volatility_state": card.get("volatility_state") or "undetermined",
         "structure_state": "conditional_trade_card",
         "gamma_regime": "unknown",
         "trade_permission": {
@@ -242,6 +254,32 @@ def fetch_live_card(today_iso: str, now: dt.datetime) -> tuple[dict[str, Any], d
     return card, ctx
 
 
+def _apply_honesty_gate(card: dict[str, Any], today_iso: str) -> dict[str, Any]:
+    """Receipts-before-claims for the live feed. A *_completed_no_chase verdict is
+    only honest if the matching *_activated was actually observed earlier today.
+    The feed engine is otherwise stateless, so persist observed activations across
+    5-min cycles; a completion with no prior activation on record is relabeled
+    *_completed_no_chase_unplanned (retrospective note, not a completed plan)."""
+    state = card.get("state", "")
+    hist = ROOT / "outputs" / f"{today_iso}_feed_activation_state.json"
+    try:
+        seen = set(json.loads(hist.read_text(encoding="utf-8")).get("activated") or [])
+    except (FileNotFoundError, json.JSONDecodeError):
+        seen = set()
+    if state in ("bull_activated", "bear_activated"):
+        seen.add(state)
+        hist.parent.mkdir(parents=True, exist_ok=True)
+        hist.write_text(json.dumps({"activated": sorted(seen)}), encoding="utf-8")
+    elif state in ("bull_completed_no_chase", "bear_completed_no_chase"):
+        if state.replace("completed_no_chase", "activated") not in seen:
+            card = {
+                **card,
+                "state": state + "_unplanned",
+                "reason": "objective reached with no prior activation on record -- retrospective note, not a completed plan",
+            }
+    return card
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Promote the live activation engine to the operator feed.")
     ap.add_argument("--packet", help="write the signal.v1 packet to this path (the feed)")
@@ -259,6 +297,7 @@ def main() -> int:
     else:
         card, ctx = fetch_live_card(today_iso, now)
 
+    card = _apply_honesty_gate(card, today_iso)
     packet = assemble_live_packet(card, generated_at=now.isoformat(), **ctx)
 
     summary = {
