@@ -442,12 +442,59 @@ def _load_option_liquidity(
     return best_by_symbol, source
 
 
+def _default_historical_fetcher(symbol: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Finalized AAPL daily bars from spy_truth.db (historical layer).
+
+    Returns ([], source) when no finalized history exists yet, WITHOUT any
+    HTTP call. Callers gate on emptiness and fall back explicitly.
+    """
+    from historical_layer import finalized_daily_bars
+
+    rows, prov = finalized_daily_bars(symbol)
+    return rows, {**prov, "provider": "db:bars_daily"}
+
+
+def _static_leaderboard_row(symbol: str, summaries: dict[str, Any]) -> dict[str, Any]:
+    """Historical-only leaderboard row (no live snapshot attempted)."""
+    conditional = (summaries.get(symbol) or {}).get(
+        "reaction_opened_below_prior_close"
+    ) or {}
+    return {
+        "symbol": symbol,
+        "role": "benchmark" if symbol in BENCHMARK_SYMBOLS else "leader",
+        "historical_sample_size": conditional.get("count"),
+        "historical_median_5d_return_pct": _round(
+            conditional.get("median_return_5d_pct")
+        ),
+        "historical_5d_positive_pct": _round(
+            conditional.get("return_5d_positive_pct")
+        ),
+        "historical_median_3d_return_pct": _round(
+            conditional.get("median_return_3d_pct")
+        ),
+        "historical_lower_open_streak": _round(
+            conditional.get("median_consecutive_lower_opens_from_reaction"),
+            1,
+        ),
+        "live_available": False,
+        "live_day_change_pct": None,
+        "live_open_gap_pct": None,
+        "live_range_position_pct": None,
+        "relative_to_aapl_pct_points": None,
+        "relative_to_qqq_pct_points": None,
+        "relative_to_spy_pct_points": None,
+        "last": None,
+    }
+
+
 def build_post_apple_rotation_live(
     *,
     study_path: Path | None = None,
     fetcher: SessionFetcher = fetch_yahoo_regular_session_chart_rows,
     daily_fetcher: DailyFetcher = _default_daily_fetcher,
     earnings_dates: list[str] | None = None,
+    historical_fetcher: DailyFetcher | None = None,
+    today_anchor: str | None = None,
 ) -> dict[str, Any]:
     path = study_path or STUDY_PATH
     if not path.exists():
@@ -467,6 +514,92 @@ def build_post_apple_rotation_live(
             "available": False,
             "reason": "study payload missing AAPL summary",
             "source": str(path),
+        }
+
+    # --- Partition gate: resolve the verified window from finalized
+    # historical bars BEFORE any live snapshot fetch. Inactive windows
+    # (the common case) need zero network calls: mode/headline/story and
+    # trade_candidates are unchanged, leaderboard keeps historical fields
+    # with honestly-unavailable live fields. Active windows (<=5 sessions
+    # after a verified lower-open reaction) take the original live path.
+    _hist_fetcher = historical_fetcher or _default_historical_fetcher
+    _anchor = today_anchor
+    _hist_rows: list[dict[str, Any]] = []
+    if _anchor is None:
+        _hist_rows, _ = _hist_fetcher("AAPL")
+        if _hist_rows:
+            _anchor = str(_hist_rows[-1].get("date") or "") or None
+    # Safety: the zero-fetch shortcut is valid only when the finalized tail
+    # already proves the window closed. sessions_since_reaction computed
+    # against the finalized tail is a LOWER bound on the true count through
+    # today; if that bound exceeds WINDOW_SESSIONS the window is certainly
+    # inactive. In every other case (tail too fresh to prove it, missing
+    # reaction row, stale DB) fall through to the original live path.
+    _pre_window: dict[str, Any] | None = None
+    _window_proven_inactive = False
+    if _anchor is not None:
+        _pre_window = _resolve_verified_window(
+            session_date=_anchor,
+            earnings_dates=earnings_dates or EARNINGS_DATES.get("AAPL", []),
+            daily_fetcher=_hist_fetcher,
+        )
+        _ssr = _pre_window.get("sessions_since_reaction")
+        _window_proven_inactive = bool(
+            _pre_window.get("available")
+            and not _pre_window.get("active")
+            and _pre_window.get("in_window") is False
+            and isinstance(_ssr, (int, float))
+            and _ssr > WINDOW_SESSIONS
+        )
+    if _pre_window is not None and _window_proven_inactive:
+        leaderboard = [
+            _static_leaderboard_row(symbol, summaries)
+            for symbol in symbols
+            if symbol != "AAPL"
+        ]
+        for row in leaderboard:
+            row.update(_trade_lane(row))
+            row["rank_score"] = _rank_score(row, window_active=False)
+        leaderboard.sort(
+            key=lambda r: (
+                r["rank_score"],
+                1 if r.get("actionable_today") else 0,
+                r.get("historical_median_5d_return_pct")
+                if r.get("historical_median_5d_return_pct") is not None
+                else float("-inf"),
+            ),
+            reverse=True,
+        )
+        for index, row in enumerate(leaderboard, start=1):
+            row["rank"] = index
+        return {
+            "schema": "sharpedge.post_apple_rotation.v1",
+            "available": True,
+            "mode": "inactive_window",
+            "headline": "No verified post-AAPL lower-open trade window today",
+            "story": _pre_window.get("reason")
+            or "Without a verified reaction-day lower open inside the active window, this card stays context-only.",
+            "study_source": {
+                "path": str(path),
+                "generated_at_utc": study.get("generated_at_utc"),
+                "assumption": study.get("assumption"),
+            },
+            "verified_window": _pre_window,
+            "ranking_method": (
+                "Only activate trading inside the verified AAPL lower-open reaction window. "
+                "Then rank leaders by live relative strength, day change, range control, and trade-lane validity; historical study is only a tiebreaker."
+            ),
+            "benchmarks": {"AAPL": {}, "QQQ": {}, "SPY": {}},
+            "benchmark_context": [
+                r for r in leaderboard if r.get("role") == "benchmark"
+            ],
+            "today_trades": [],
+            "leaderboard": leaderboard,
+            "options_liquidity_source": {
+                "available": False,
+                "reason": "inactive window: live option liquidity not loaded",
+            },
+            "partition": "historical_inactive_zero_fetch",
         }
 
     snapshots = {
