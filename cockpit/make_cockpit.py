@@ -674,6 +674,73 @@ def _copy_bars(bars):
     return [dict(row) for row in bars]
 
 
+def _historical_daily_shared(symbol="SPY", *, db_path=None):
+    """Tick-scoped daily acquisition: finalized DB rows + live tail.
+
+    Returns (rows, source) shaped exactly like fetch_yahoo_daily_bars.
+    Finalized history comes from spy_truth.db with NO HTTP call. The live
+    fetcher runs only when (a) no finalized history exists yet, or
+    (b) today's provisional bar is needed and not in hand — in which case
+    ONE live fetch also backfills finalized history via upsert, so cold
+    symbols (VIX/VIX3M/TNX/AAPL) populate on first use. On any DB failure
+    this degrades to the historical pure-live fetch.
+
+    Provisional-bar policy: today's forming bar comes from the live fetch
+    when a fetch happens; steady-state ticks reuse the finalized history
+    and append NO provisional bar (consumers that need today's close use
+    live intraday sources already). Nothing stale is ever labeled final:
+    the returned source records provenance and the provisional tail date.
+    """
+    from historical_layer import finalized_daily_bars, market_today, upsert_finalized_bars
+
+    today = market_today()
+    try:
+        if db_path is not None:
+            hist_rows, prov = finalized_daily_bars(symbol, db_path=db_path, end_date=today)
+        else:
+            hist_rows, prov = finalized_daily_bars(symbol, end_date=today)
+    except Exception:
+        hist_rows, prov = [], {}
+    need_live = not hist_rows
+    live_rows: list = []
+    live_source: dict = {}
+    if need_live:
+        live_rows, live_source = fetch_yahoo_daily_bars(symbol)
+        try:
+            if db_path is not None:
+                upsert_finalized_bars(symbol, live_rows, db_path=db_path, end_date=today)
+            else:
+                upsert_finalized_bars(symbol, live_rows, end_date=today)
+        except Exception:
+            pass  # cache write must never break the live tick
+        tail = [r for r in live_rows if str(r.get("date", "")) >= today.isoformat()]
+        # Serve the full fetched series this tick (finalized subset just
+        # upserted + provisional tail); next tick reads history from DB.
+        series = [r for r in live_rows if str(r.get("date", "")) < today.isoformat()]
+        source = {
+            **live_source,
+            "historical_layer": "live_fetch_backfill",
+            "finalized_through": series[-1]["date"] if series else prov.get("last_date"),
+            "provisional_last_date": tail[-1]["date"] if tail else None,
+        }
+        return series + tail, source
+    source = {
+        "provider": "db:bars_daily",
+        "endpoint": "spy_truth.db",
+        "symbol": symbol,
+        "interval": "1d",
+        "range": "db",
+        "bar_count": len(hist_rows),
+        "first_date": prov.get("first_date"),
+        "last_date": prov.get("last_date"),
+        "content_hash": prov.get("content_hash"),
+        "historical_layer": "db_finalized",
+        "finalized_through": prov.get("last_date"),
+        "provisional_last_date": None,
+    }
+    return hist_rows, source
+
+
 def main():
     # --- Tick-scoped shared acquisition (dedupe; no persistence) ---
     # Each duplicate request is fetched once per tick; consumers receive
@@ -681,7 +748,7 @@ def main():
     # per-consumer fail-soft branches below behave exactly as before.
     _daily_fetch_error: Exception | None = None
     try:
-        _shared_daily_bars, _shared_daily_source = fetch_yahoo_daily_bars("SPY")
+        _shared_daily_bars, _shared_daily_source = _historical_daily_shared("SPY")
     except Exception as _exc:  # noqa: BLE001 - re-raised per consumer below
         _shared_daily_bars, _shared_daily_source = [], {}
         _daily_fetch_error = _exc
@@ -726,7 +793,14 @@ def main():
     fair_value_gaps = build_fair_value_gap_map(rows, spot=pa["spot"])
     try:
         daily_bars, _daily_source = _fetch_daily_shared()
-        auction_context = build_inherited_auction_context(daily_bars, symbol="SPY")
+        from historical_layer import get_or_compute_derivation, inputs_fingerprint, market_today as _mt
+
+        auction_context, _ = get_or_compute_derivation(
+            "auction_context",
+            _mt().isoformat(),
+            inputs_fingerprint(_daily_source.get("content_hash"), _daily_source.get("last_date")),
+            lambda: build_inherited_auction_context(daily_bars, symbol="SPY"),
+        )
     except Exception as exc:  # never let context fetch break the live cockpit
         auction_context = {
             "schema": "sharpedge.auction_context.v1",
@@ -765,10 +839,21 @@ def main():
             "reason": f"dealer positioning unavailable: {exc}",
         }
     try:
-        vix_bars, _ = fetch_yahoo_daily_bars(VIX_SYMBOL)
-        vix3m_bars, _ = fetch_yahoo_daily_bars(VIX3M_SYMBOL)
-        tnx_bars, _ = fetch_yahoo_daily_bars(TNX_SYMBOL)
-        macro_overlay = build_macro_overlay_live(vix_bars, vix3m_bars, tnx_bars)
+        vix_bars, _vix_src = _historical_daily_shared(VIX_SYMBOL)
+        vix3m_bars, _vix3m_src = _historical_daily_shared(VIX3M_SYMBOL)
+        tnx_bars, _tnx_src = _historical_daily_shared(TNX_SYMBOL)
+        from historical_layer import get_or_compute_derivation, inputs_fingerprint, market_today as _mt2
+
+        macro_overlay, _ = get_or_compute_derivation(
+            "macro_overlay",
+            _mt2().isoformat(),
+            inputs_fingerprint(
+                _vix_src.get("content_hash"), _vix_src.get("last_date"),
+                _vix3m_src.get("content_hash"), _vix3m_src.get("last_date"),
+                _tnx_src.get("content_hash"), _tnx_src.get("last_date"),
+            ),
+            lambda: build_macro_overlay_live(vix_bars, vix3m_bars, tnx_bars),
+        )
     except Exception as exc:  # never let the macro overlay break the cockpit
         macro_overlay = {
             "schema": "sharpedge.macro_overlay.v1",
@@ -804,7 +889,13 @@ def main():
             "source": "db:regime_daily",
         }
     try:
-        _gap = gap_from_daily_bars(daily_bars)
+        from historical_layer import market_today as _mt_gap
+
+        _gap = gap_from_daily_bars(
+            daily_bars,
+            today_open=pa.get("day_open"),
+            today_date=_mt_gap().isoformat(),
+        )
         gap_fill_edge = build_gap_fill_edge_live(
             gap_direction=_gap.get("gap_direction"),
             gap_pct=_gap.get("gap_pct"),

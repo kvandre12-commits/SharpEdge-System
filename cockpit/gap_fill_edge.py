@@ -48,14 +48,41 @@ def _gap_from_open(
     return {"gap_direction": direction, "gap_pct": gap_pct}
 
 
-def gap_from_daily_bars(daily_bars: list[dict[str, Any]]) -> dict[str, Any]:
+def gap_from_daily_bars(
+    daily_bars: list[dict[str, Any]],
+    *,
+    today_open: float | None = None,
+    today_date: str | None = None,
+) -> dict[str, Any]:
     """Derive today's live gap from the cockpit's daily bar list.
 
     daily_bars are dicts with date/open/high/low/close (last = today's session).
+
+    Historical-layer mode: when the series is finalized-only (last bar is
+    before ``today_date``), today's open must be supplied explicitly via
+    ``today_open`` (from live intraday rows). Without it the gap is honestly
+    unavailable — yesterday's gap is never relabeled as today's.
     """
     if not daily_bars or len(daily_bars) < 2:
         return {"gap_direction": None, "gap_pct": None, "session_date": None}
-    today = daily_bars[-1]
+    last = daily_bars[-1]
+    last_date = str(last.get("date") or "")
+    if today_date is not None and last_date < today_date:
+        if today_open is None:
+            return {
+                "gap_direction": None,
+                "gap_pct": None,
+                "session_date": today_date,
+                "reason": "finalized-only series; today open not supplied",
+            }
+        prior = last
+        try:
+            info = _gap_from_open(float(prior["close"]), float(today_open))
+        except (KeyError, TypeError, ValueError):
+            return {"gap_direction": None, "gap_pct": None, "session_date": today_date}
+        info["session_date"] = today_date
+        return info
+    today = last
     prior = daily_bars[-2]
     try:
         info = _gap_from_open(float(prior["close"]), float(today["open"]))
