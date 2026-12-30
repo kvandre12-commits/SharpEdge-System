@@ -42,12 +42,19 @@ def build_context_attachment(
     session_rows: list[tuple[int, float, float, float, float, int]],
     *,
     spot: float,
+    daily_fetcher=None,
 ) -> dict[str, Any]:
     """Return context packets before permission scoring runs.
 
     The returned weekly/monthly context dicts are always present. If source fetch
     fails, they carry context_available=False and an explicit error instead of
     silently weakening edge/playbook checks.
+
+    ``daily_fetcher`` optionally supplies the shared tick-scoped
+    ``fetch_yahoo_daily_bars("SPY")`` result as ``(rows, source)`` (or raises).
+    It must return the identical request ``fetch_monthly_context_rows`` makes
+    by default (SPY, interval=1d, range=2y). When omitted, monthly rows are
+    fetched here as before.
     """
     carry_levels = derive_today_carry_levels(session_rows)
     weekly_rows: list[dict[str, Any]] = []
@@ -69,7 +76,10 @@ def build_context_attachment(
     monthly_source: dict[str, Any] = {}
     monthly_levels: list[dict[str, Any]] = []
     try:
-        monthly_rows, monthly_source = fetch_monthly_context_rows()
+        if daily_fetcher is not None:
+            monthly_rows, monthly_source = daily_fetcher()
+        else:
+            monthly_rows, monthly_source = fetch_monthly_context_rows()
         monthly_levels = derive_monthly_levels(monthly_rows)
         monthly_context = summarize_monthly_context(
             monthly_rows,

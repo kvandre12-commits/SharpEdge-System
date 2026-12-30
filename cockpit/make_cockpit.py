@@ -157,10 +157,21 @@ def fetch_intraday():
     return rows
 
 
-def fetch_intraday_with_source():
+def fetch_intraday_with_source(full_day_fetch=None):
+    """Assemble intraday rows + price source.
+
+    ``full_day_fetch`` optionally supplies the shared tick-scoped
+    ``fetch_yahoo_full_day_1m_rows("SPY")`` result as ``(rows, source)``
+    (or raises). When omitted, the fetch is performed here as before.
+    Sharing lets open-resolution reuse the identical request within a tick
+    instead of issuing it twice.
+    """
     rows, source = fetch_yahoo_intraday_session_rows("SPY")
     try:
-        full_day_rows, full_day_source = fetch_yahoo_full_day_1m_rows("SPY")
+        if full_day_fetch is not None:
+            full_day_rows, full_day_source = full_day_fetch()
+        else:
+            full_day_rows, full_day_source = fetch_yahoo_full_day_1m_rows("SPY")
     except Exception:
         return rows, {**source, "price_session_mode": "regular"}
     if full_day_rows and _prefer_prepost_rows(source, full_day_source):
@@ -658,8 +669,41 @@ def write_signal(
     return sig
 
 
+def _copy_bars(bars):
+    """Per-consumer copy so no consumer can mutate another consumer's input."""
+    return [dict(row) for row in bars]
+
+
 def main():
-    rows, price_source = fetch_intraday_with_source()
+    # --- Tick-scoped shared acquisition (dedupe; no persistence) ---
+    # Each duplicate request is fetched once per tick; consumers receive
+    # their own copies. Failures are captured, not raised, so the existing
+    # per-consumer fail-soft branches below behave exactly as before.
+    _daily_fetch_error: Exception | None = None
+    try:
+        _shared_daily_bars, _shared_daily_source = fetch_yahoo_daily_bars("SPY")
+    except Exception as _exc:  # noqa: BLE001 - re-raised per consumer below
+        _shared_daily_bars, _shared_daily_source = [], {}
+        _daily_fetch_error = _exc
+
+    def _fetch_daily_shared():
+        if _daily_fetch_error is not None:
+            raise _daily_fetch_error
+        return _copy_bars(_shared_daily_bars), dict(_shared_daily_source)
+
+    _full_day_fetch_error: Exception | None = None
+    try:
+        _shared_full_day_bars, _shared_full_day_source = fetch_yahoo_full_day_1m_rows("SPY")
+    except Exception as _exc:  # noqa: BLE001 - re-raised per consumer below
+        _shared_full_day_bars, _shared_full_day_source = [], {}
+        _full_day_fetch_error = _exc
+
+    def _fetch_full_day_shared():
+        if _full_day_fetch_error is not None:
+            raise _full_day_fetch_error
+        return _copy_bars(_shared_full_day_bars), dict(_shared_full_day_source)
+
+    rows, price_source = fetch_intraday_with_source(full_day_fetch=_fetch_full_day_shared)
     _spot_opt, book, options_source = fetch_options_with_source()
     try:
         live_quote_source = fetch_cnbc_quote_source("SPY")
@@ -681,7 +725,7 @@ def main():
     gcard = gamma_card(gp)
     fair_value_gaps = build_fair_value_gap_map(rows, spot=pa["spot"])
     try:
-        daily_bars, _daily_source = fetch_yahoo_daily_bars("SPY")
+        daily_bars, _daily_source = _fetch_daily_shared()
         auction_context = build_inherited_auction_context(daily_bars, symbol="SPY")
     except Exception as exc:  # never let context fetch break the live cockpit
         auction_context = {
@@ -693,7 +737,7 @@ def main():
             "source": "live:yahoo_daily_bars",
         }
     try:
-        full_day_bars, _fd_source = fetch_yahoo_full_day_1m_rows("SPY")
+        full_day_bars, _fd_source = _fetch_full_day_shared()
         open_resolution = build_open_resolution_live(
             full_day_bars,
             prior_key_low=levels.get("PDL"),
@@ -808,7 +852,9 @@ def main():
         setups = [gcard] + setups  # gamma regime sits at the very top
     micro = read_microstructure(rows)
     magnitude = read_magnitude(rows, pa["spot"], op.get("atm_iv", 0))
-    context_attachment = build_context_attachment(rows, spot=pa["spot"])
+    context_attachment = build_context_attachment(
+        rows, spot=pa["spot"], daily_fetcher=_fetch_daily_shared
+    )
     weekly_context = context_attachment["weekly_context"]
     monthly_context = context_attachment["monthly_context"]
     weekly_context_rows = context_attachment["weekly_rows"]
