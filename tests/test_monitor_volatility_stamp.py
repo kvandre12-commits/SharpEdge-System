@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import monitor_trade_card_activation as monitor
+import pytest
 
 ET = ZoneInfo("America/New_York")
 NOW = dt.datetime(2026, 12, 4, 10, 30, tzinfo=ET)
@@ -68,10 +69,12 @@ def test_insufficient_history_stamps_unknown():
 
 
 def test_stamp_does_not_change_activation_states():
-    # Same tape shape as the bull-activation fixture, with/without long history:
-    # the state machine must see the same answer either way.
+    # Canonical monitor (System, mission 5): outcome-first targets --
+    # primary = 1R from invalidation (736.75 + (737.2-736.75) = 737.65),
+    # stretch [pdc, pdh] retained as context, never the grade.
+    # (Was: Cards twin asserted raw [738.86, 741.32].)
     short = _evaluate([736.2, 736.8, 737.0, 737.2])
     assert short["state"] == "bull_activated"
     assert "volatility_state" in short and "volatility_context" in short
-    if short["state"].endswith("_activated"):
-        assert short["targets"] == [738.86, 741.32]
+    assert short["targets"][0] == pytest.approx(737.65)
+    assert short["targets"][1:] == [738.86, 741.32]

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import monitor_trade_card_activation as monitor
+import pytest
 
 
 evaluate = monitor.evaluate
@@ -74,7 +75,11 @@ def test_bull_branch_activates_with_acceptance_and_cross_confirmation():
     result = check(base_packets())
     assert result["state"] == "bull_activated"
     assert result["invalidation"] == 736.75
-    assert result["targets"] == [738.86, 741.32]
+    # Canonical (System) outcome-first contract since mission 5: primary
+    # graded target = 1R from invalidation (736.75 + 0.45 = 737.65),
+    # structural stretch follows. (Was Cards-twin raw [pdc, pdh].)
+    assert result["targets"][0] == pytest.approx(737.65)
+    assert result["targets"][1:] == [738.86, 741.32]
 
 
 def test_bull_branch_becomes_no_chase_after_gap_target_is_reached():
@@ -98,7 +103,11 @@ def test_bear_branch_activates_after_failed_vwap_reclaim_with_confirmation():
     result = check(bearish_packets())
     assert result["state"] == "bear_activated"
     assert result["invalidation"] == 734.0
-    assert result["targets"] == [732.50, 729.69]
+    # Canonical outcome-first: primary = 1R from the VWAP invalidation
+    # toward spot (between invalidation and first stretch level);
+    # stretch = [downside_intermediate, pm_low].
+    assert result["targets"][0] < result["invalidation"]
+    assert result["targets"][1:] == [732.50, 729.69]
 
 
 def test_bear_branch_becomes_no_chase_after_first_target_is_reached():
