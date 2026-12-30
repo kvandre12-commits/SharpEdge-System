@@ -13,6 +13,7 @@ from scripts.build_daily_discord_card import (
     election_cycle,
     latest_fvg,
     render_discord,
+    signal_line,
 )
 
 ET = ZoneInfo("America/New_York")
@@ -107,3 +108,30 @@ def test_build_once_no_discord_writes_levels_but_never_posts(tmp_path: Path):
     stored = json.loads((tmp_path / "2026-12-07.json").read_text())
     assert stored["pdl"] == 98.0
     assert not (tmp_path / "2026-12-07.discord.json").exists()
+
+
+def test_signal_line_stamps_gate_score_conviction_and_vol(tmp_path: Path):
+    signal = tmp_path / "signal.json"
+    signal.write_text(json.dumps({
+        "ts": "2026-12-30T11:56:09-05:00",
+        "trade_permission": {
+            "trade_gate": "BLOCK",
+            "trade_permission_score": 53,
+            "bias": "PUTS",
+            "setup_conviction": {"setup_conviction_score": 68, "setup_gate": "EMERGING"},
+        },
+        "volatility_structure": {"volatility_state": "squeeze"},
+        "permission_score_trend": {"delta": 1},
+    }))
+    stamp = signal_line(signal)
+    assert stamp == (
+        "gate BLOCK | score 53 | bias PUTS | conviction 68 (EMERGING)"
+        " | vol squeeze | trend +1 | signal 2026-12-30T11:56:09-05:00"
+    )
+
+
+def test_signal_line_fail_soft_on_missing_or_bad_file(tmp_path: Path):
+    assert signal_line(tmp_path / "nope.json") is None
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    assert signal_line(bad) is None

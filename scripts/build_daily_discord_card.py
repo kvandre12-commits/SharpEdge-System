@@ -161,7 +161,35 @@ def _fmt_event(event: dict[str, Any]) -> str:
     return f"{event.get('date')} {event.get('label', event.get('type'))} ({proximity})"
 
 
-def render_discord(card: dict[str, Any]) -> str:
+def signal_line(signal_path: Path) -> str | None:
+    """One-line cockpit signal stamp for the Discord card (fail-soft).
+
+    Reads outputs/signal.json if present; any problem returns None and the
+    card renders exactly as before. Advisory context only.
+    """
+    try:
+        signal = json.loads(signal_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    tp = signal.get("trade_permission") or {}
+    gate = tp.get("trade_gate") or "?"
+    score = tp.get("trade_permission_score")
+    bias = tp.get("bias") or "?"
+    conv = tp.get("setup_conviction") or {}
+    vol = (signal.get("volatility_structure") or {}).get("volatility_state") or "unknown"
+    trend = signal.get("permission_score_trend") or {}
+    delta = trend.get("delta")
+    parts = [f"gate {gate}", f"score {score if score is not None else '?'}", f"bias {bias}"]
+    if conv.get("setup_conviction_score") is not None:
+        parts.append(f"conviction {conv['setup_conviction_score']} ({conv.get('setup_gate') or '?'})")
+    parts.append(f"vol {vol}")
+    if isinstance(delta, int):
+        parts.append(f"trend {delta:+d}")
+    ts = signal.get("ts") or ""
+    return " | ".join(parts) + (f" | signal {ts}" if ts else "")
+
+
+def render_discord(card: dict[str, Any], signal_path: Path | None = None) -> str:
     lines = [f"**SharpEdge daily acknowledgment — {card['date']}**", ""]
     for symbol in SYMBOLS:
         row = card["symbols"][symbol]
@@ -186,6 +214,10 @@ def render_discord(card: dict[str, Any]) -> str:
     missing = ", ".join(events["earnings_missing"]) or "none"
     lines.append(f"**Earnings calendar:** loaded: {tracked}; awaiting verified dates: {missing}")
     lines.append(f"**Calendar honesty:** {events['coverage_caveat']}")
+    if signal_path is not None:
+        stamp = signal_line(signal_path)
+        if stamp:
+            lines.append(f"**Signal:** {stamp}")
     lines.extend(["", f"**Doctrine:** {card['doctrine']}", "Read-only research card — no broker action."])
     return "\n".join(lines)
 
@@ -208,7 +240,7 @@ def build_once(now: dt.datetime, output_dir: Path, *, dry_run: bool = False, pos
         card = card_payload(now.date(), market_snapshot(now.date()))
         if not dry_run:
             card_path.write_text(json.dumps(card, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    message = render_discord(card)
+    message = render_discord(card, signal_path=ROOT / "outputs" / "signal.json")
     if dry_run:
         return {"result": "dry_run", "card": card, "message": message}
     if not post:

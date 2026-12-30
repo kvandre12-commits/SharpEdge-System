@@ -106,6 +106,80 @@ def session_packet(source: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
     }
 
 
+def _bollinger_widths(closes: list[float], window: int = 20) -> list[float]:
+    widths = []
+    for end in range(window, len(closes) + 1):
+        sample = closes[end - window : end]
+        middle = sum(sample) / window
+        if not middle:
+            widths.append(0.0)
+            continue
+        variance = sum((value - middle) ** 2 for value in sample) / window
+        widths.append((4 * variance**0.5) / middle)
+    return widths
+
+
+def _quantile(values: list[float], q: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    pos = (len(ordered) - 1) * q
+    low = int(pos)
+    high = min(low + 1, len(ordered) - 1)
+    if low == high:
+        return ordered[low]
+    frac = pos - low
+    return ordered[low] + (ordered[high] - ordered[low]) * frac
+
+
+def volatility_read(packet: dict[str, Any]) -> dict[str, Any]:
+    """Realized-vol read on the session's completed 5m closes.
+
+    Mirrors cockpit/setups.read_volatility_structure (Bollinger-width slope
+    + compression vs own history) so the card you trade off carries the same
+    vol language as the cockpit. Advisory context only: nothing gates on it.
+    """
+    closes = [float(bar["close"]) for bar in packet.get("regular_5m", [])]
+    bars = packet.get("regular_5m", [])
+    widths = _bollinger_widths(closes)
+    if len(widths) < 4:
+        return {"volatility_state": "unknown", "volatility_context": "vol unknown (insufficient 5m history)"}
+    width_now = widths[-1]
+    history = widths[-50:]
+    threshold = _quantile(history, 0.2)
+    compression = width_now <= threshold
+    slope = width_now - widths[-4]
+    # Mirror cockpit/setups.read_volatility_structure exactly: squeeze needs
+    # compression AND a narrow 8-bar channel (<0.3% of spot).
+    channel = bars[-8:] if len(bars) >= 8 else bars
+    last_close = closes[-1] if closes else 0.0
+    channel_pct = 0.0
+    if channel and last_close:
+        channel_pct = (max(float(b["high"]) for b in channel) - min(float(b["low"]) for b in channel)) / last_close
+    narrow_channel = bool(channel) and channel_pct < 0.003
+    if compression and narrow_channel:
+        state = "squeeze"
+    elif slope < -0.0005:
+        state = "contraction"
+    elif slope > 0.0005:
+        state = "expansion"
+    else:
+        state = "normal"
+    width_pct = width_now * 100
+    context = f"vol {state} (BB width {width_pct:.2f}%"
+    if compression:
+        context += ", compressed vs own history"
+    context += ")"
+    return {
+        "volatility_state": state,
+        "volatility_context": context,
+        "bollinger_width_pct": round(width_pct, 3),
+        "volatility_compressed": compression,
+    }
+
+
 def above_vwap(packet: dict[str, Any]) -> bool:
     bars = packet["regular_5m"]
     value = packet["vwap"]
@@ -131,9 +205,14 @@ def evaluate(
     pm_high = spy["premarket_high"]
     pm_low = spy["premarket_low"]
     gate = max(value for value in (pm_high, pdl) if value is not None)
+    vol = volatility_read(spy)
     base = {
         "checked_at": now.isoformat(),
         "spot": spy["last"],
+        "volatility_state": vol["volatility_state"],
+        "volatility_context": vol["volatility_context"],
+        "bollinger_width_pct": vol.get("bollinger_width_pct"),
+        "volatility_compressed": vol.get("volatility_compressed"),
         "premarket_high": pm_high,
         "premarket_low": pm_low,
         "vwap": spy["vwap"],
@@ -305,6 +384,7 @@ def notification_text(card: dict[str, Any]) -> tuple[str, str]:
 
 def discord_text(card: dict[str, Any]) -> str:
     title, content = notification_text(card)
+    vol_line = f"{card.get('volatility_context') or 'vol unknown'}\n" if card.get("volatility_state") else ""
     evidence = card.get("evidence") or []
     if isinstance(evidence, list):
         evidence_text = "\n".join(f"- {item}" for item in evidence)
@@ -313,6 +393,7 @@ def discord_text(card: dict[str, Any]) -> str:
     return (
         f" **{title}**\n"
         f"{content}\n\n"
+        f"{vol_line}"
         f"**Evidence**\n{evidence_text}\n\n"
         f"Checked: `{card.get('checked_at')}`\n"
         "**Read-only alert — no broker action was placed.**"
