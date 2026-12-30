@@ -113,20 +113,76 @@ def build_decision_receipt(
 
 
 def load_recent_receipts(path: Path, limit: int = 20) -> list[dict[str, Any]]:
-    if not path.exists():
+    """Return the last ``limit`` valid dict receipts, scanning backwards.
+
+    Semantics match the historical whole-file loader exactly: blank lines,
+    whitespace-only lines, undecodable/invalid JSON, and non-dict JSON values
+    are skipped; file order is preserved in the result.
+
+    The file is scanned from the end in fixed-size chunks, so memory stays
+    bounded by the retained ``limit`` receipts plus one chunk regardless of
+    total file size. (A negative limit preserves the historical
+    ``rows[-limit:]`` slicing result, capped at the available rows.
+    ``limit == 0`` returns ``[]`` by deliberate specialization: the
+    historical ``rows[-0:]`` slice is ``rows[0:]`` (everything), which no
+    caller intends; every production caller passes a positive limit.)
+    """
+    if limit == 0 or not path.exists():
         return []
-    rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            payload = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(payload, dict):
-            rows.append(payload)
-    return rows[-limit:]
+    size = path.stat().st_size
+    if size == 0:
+        return []
+    if limit < 0:
+        # Historical rows[limit:] semantics: skip the first abs(limit) valid rows.
+        # No production caller uses this branch; kept exact for equivalence.
+        skip = -limit
+        rows: list[dict[str, Any]] = []
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    payload = json.loads(stripped)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(payload, dict):
+                    if skip > 0:
+                        skip -= 1
+                        continue
+                    rows.append(payload)
+        return rows
+    wanted = limit
+    from collections import deque
+
+    found: deque[dict[str, Any]] = deque(maxlen=wanted)
+    buf = b""
+    pos = size
+    with path.open("rb") as handle:
+        while pos > 0 and len(found) < wanted:
+            step = min(65536, pos)
+            pos -= step
+            handle.seek(pos)
+            buf = handle.read(step) + buf
+            parts = buf.split(b"\n")
+            if pos > 0:
+                # First segment may be a partial line; keep it for the next chunk.
+                complete, buf = parts[1:], parts[0]
+            else:
+                complete, buf = parts, b""
+            for raw in reversed(complete):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    payload = json.loads(line.decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+                if isinstance(payload, dict):
+                    found.appendleft(payload)
+                    if len(found) >= wanted:
+                        break
+    return list(found)
 
 
 def append_decision_receipt(path: Path, receipt: dict[str, Any]) -> None:
