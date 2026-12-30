@@ -19,3 +19,26 @@ venv/
 .DS_Store
 *.swp
 *.swo
+
+# Generated runtime state (mission 3, 2026-12-30): the cockpit writes
+# thousands of artifacts; git tracks source + hand-kept evidence only.
+# Live DBs, tick outputs, caches, and logs are machine state, not source.
+data/*.db
+data/*.db.bak*
+data/*.db.before-*
+data/*.db.pre-*
+data/backups/
+outputs/*.json
+outputs/*.jsonl
+outputs/*.log*
+outputs/*.pid
+outputs/*.html
+outputs/*.svg
+outputs/*/2026-*.json
+outputs/cockpit_artifact_cache/
+outputs/watchdog-freeze-*/
+outputs/*_trade_card_*.json
+outputs/*_state.json
+runtime_logs/
+*.db-shm
+*.db-wal
