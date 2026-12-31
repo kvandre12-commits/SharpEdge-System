@@ -73,6 +73,11 @@ jobs:
         run: |
           python scripts/ingest_spy_intraday_alpaca.py || echo "WARN: intraday ingest degraded" >> outputs/health/warnings.log
 
+      - name: Ingest Alpaca options open interest (daily)
+        continue-on-error: true
+        run: |
+          python scripts/ingest_alpaca_options_open_interest_daily.py || echo "WARN: Alpaca OI ingest degraded" >> outputs/health/warnings.log
+
       - name: Aggregate options positioning metrics (0-1 DTE)
         continue-on-error: true
         run: |
@@ -114,6 +119,11 @@ jobs:
       - name: Build context overlays (2.0 context)
         run: |
           python scripts/build_context_overlays.py
+
+      - name: Build features (daily)
+        continue-on-error: true
+        run: |
+          python scripts/build_features_spy_daily.py || echo "WARN: features build degraded" >> outputs/health/warnings.log
 
       - name: Build regime (daily)
         run: |
