@@ -59,6 +59,7 @@ from setup_markers import update_setup_markers
 from setups import (
     detect_covariance,
     detect_exhaustion,
+    detect_raid_absorbed,
     detect_failed_breaks,
     detect_negative_gamma_continuation,
     detect_sticky_noise,
@@ -954,6 +955,16 @@ def main():
         cov_card = detect_covariance(cov_bars, volatility_structure)
         if cov_card:
             setups.append(cov_card)
+    except Exception:
+        pass
+    # Liquidity raid absorbed: pusher reached their level and got filled.
+    # Fuses failed-break events + volume climax + dealer wall proximity.
+    try:
+        raid_card = detect_raid_absorbed(
+            rows, levels, op=op, dealer=dealer_positioning, pa=pa
+        )
+        if raid_card:
+            setups.append(raid_card)
     except Exception:
         pass
     if gcard:

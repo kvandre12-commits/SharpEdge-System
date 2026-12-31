@@ -705,3 +705,152 @@ def detect_covariance(symbol_bars, volatility_state=None, symbols=COV_SYMBOLS_DE
         "score": 3,
         "covariance": cov,
     }
+
+
+# ----------------------------- liquidity raid absorbed -----------------------------
+RAID_RECENT_BARS = 12        # raid+reclaim must be fresh-ish to still matter
+RAID_CLIMAX_MIN = 1.8        # raid-bar volume multiple vs median (absorption tell)
+RAID_DEPTH_STRONG_PCT = 0.15  # breach depth considered a real raid, not noise
+RAID_WALL_PROX_PCT = 0.50    # level within 0.5% of a wall/pin/flip counts as "their level"
+
+
+def _raid_volume_climax(bars, trigger_price, support=True):
+    """Volume multiple on the raid bar (the bar that printed the trigger).
+
+    Absorption signature: the pusher's bar is heavy. Returns (climax, idx)
+    or (None, None) when the trigger bar can't be located.
+    """
+    vols = [b[5] for b in bars if b[5]]
+    if not vols:
+        return None, None
+    ordered = sorted(vols)
+    med = ordered[len(ordered) // 2] or 1
+    if support:
+        idx = min(range(len(bars)), key=lambda i: bars[i][3])
+    else:
+        idx = max(range(len(bars)), key=lambda i: bars[i][2])
+    if abs(bars[idx][3 if support else 2] - trigger_price) > max(0.02 * trigger_price, 1e-9):
+        return None, None
+    return (bars[idx][5] / med), idx
+
+
+def detect_raid_absorbed(bars, levels, op=None, dealer=None, pa=None):
+    """Fuse failed-break + volume climax + dealer walls into ONE read:
+
+    "someone pushed price to the level THEY wanted to trade at — and got
+    absorbed there." The pusher lowers price to their fill level; the
+    absorption tell is a heavy-volume raid bar that fails to follow
+    through and reclaims fast. Follow the absorber, not the push.
+
+    Inputs are all existing packets (levels, op walls, dealer packet,
+    pa vol_mult) — this detector adds no new data fetching.
+    Returns a card dict or None. Context/setup hybrid: kind=ok, bias
+    follows the reclaim direction (CALLS on downside raid absorbed,
+    PUTS on upside raid absorbed). Fail-soft on any missing input.
+    """
+    try:
+        events = detect_failed_breaks(bars, levels)
+    except Exception:
+        return None
+    open_events = [e for e in (events or []) if e.get("entry_window_open")]
+    if not open_events:
+        return None
+
+    walls = {}
+    for src, keys in ((op or {}, ("call_wall", "put_wall")),
+                      (dealer or {}, ("actionable_put_wall_strike",
+                                       "actionable_call_wall_strike",
+                                       "gamma_pin_strike", "gamma_flip_strike",
+                                       "max_put_oi_strike", "max_call_oi_strike"))):
+        for k in keys:
+            v = src.get(k) if isinstance(src, dict) else None
+            if isinstance(v, (int, float)) and v > 0:
+                walls[k] = float(v)
+
+    best = None
+    for ev in open_events:
+        state = ev.get("tag", "")
+        support = "BREAKDOWN" in state
+        trigger = float(ev.get("trigger_price") or 0.0)
+        level = float(ev.get("level_price") or 0.0)
+        # Cards drop magnitude_pct; derive depth from trigger vs level.
+        depth = float(ev.get("magnitude_pct") or 0.0)
+        if depth <= 0 and level > 0 and trigger > 0:
+            depth = abs(level - trigger) / level * 100.0
+        bars_ago = int(ev.get("bars_ago") or 0)
+        if bars_ago > RAID_RECENT_BARS or depth < 0.03:
+            continue
+        climax, _idx = _raid_volume_climax(bars, trigger, support=support)
+        vol_mult = float((pa or {}).get("vol_mult") or 0.0)
+        eff_climax = max(climax or 0.0, vol_mult)
+        # proximity of the RAided level/trigger zone to a dealer wall/pin/flip
+        prox = None
+        prox_name = None
+        for name, w in walls.items():
+            for ref in (level, trigger):
+                if ref:
+                    d = abs(ref - w) / ref * 100.0
+                    if prox is None or d < prox:
+                        prox, prox_name = d, name
+        score = depth * 10.0 + eff_climax * 2.0 - bars_ago * 0.5
+        if prox is not None and prox <= RAID_WALL_PROX_PCT:
+            score += 5.0
+        if depth >= RAID_DEPTH_STRONG_PCT:
+            score += 3.0
+        if eff_climax >= RAID_CLIMAX_MIN:
+            score += 3.0
+        cand = {
+            "event": ev,
+            "climax": round(eff_climax, 2),
+            "depth_pct": round(depth, 3),
+            "wall_prox_pct": None if prox is None else round(prox, 3),
+            "wall_name": prox_name,
+            "score": round(score, 2),
+        }
+        if best is None or cand["score"] > best["score"]:
+            best = cand
+    if best is None:
+        return None
+
+    ev = best["event"]
+    support = "BREAKDOWN" in ev.get("tag", "")
+    level = float(ev.get("level_price") or 0.0)
+    trigger = float(ev.get("trigger_price") or 0.0)
+    name = ev.get("level_name") or "level"
+    wall_txt = (
+        f" | absorber level sits {best['wall_prox_pct']:.2f}% from {best['wall_name']}"
+        if best["wall_prox_pct"] is not None and best["wall_prox_pct"] <= RAID_WALL_PROX_PCT
+        else " | no dealer wall at the level (price-only read)"
+    )
+    if support:
+        bias = "CALLS (bullish) — raid absorbed, follow the buyer"
+        detail = (
+            f"pushed through {name} ${level:.2f} to ${trigger:.2f} "
+            f"(-{best['depth_pct']:.2f}%), reclaimed {ev.get('bars_ago')}m ago on "
+            f"{best['climax']:.1f}x volume — the pusher got filled and got absorbed{wall_txt}"
+        )
+    else:
+        bias = "PUTS (bearish) — raid absorbed, follow the seller"
+        detail = (
+            f"pushed through {name} ${level:.2f} to ${trigger:.2f} "
+            f"(+{best['depth_pct']:.2f}%), rejected {ev.get('bars_ago')}m ago on "
+            f"{best['climax']:.1f}x volume — the pusher got filled and got absorbed{wall_txt}"
+        )
+    return {
+        "tag": "LIQUIDITY RAID ABSORBED",
+        "bias": bias,
+        "kind": "ok",
+        "detail": detail,
+        "score": best["score"],
+        "level_name": name,
+        "level_price": round(level, 2),
+        "trigger_price": round(trigger, 2),
+        "raid": {
+            "depth_pct": best["depth_pct"],
+            "climax_x": best["climax"],
+            "wall_prox_pct": best["wall_prox_pct"],
+            "wall_name": best["wall_name"],
+            "bars_ago": ev.get("bars_ago"),
+            "side": "downside" if support else "upside",
+        },
+    }
