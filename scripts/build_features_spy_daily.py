@@ -229,7 +229,21 @@ def build_features(df_daily: pd.DataFrame, con: Optional[sqlite3.Connection] = N
     out["next_tr_pct_rank"] = out["next_tr_pct"].rolling(
         LOOKBACK_EXPANSION, min_periods=max(5, LOOKBACK_EXPANSION // 2)
     ).apply(pct_rank_last, raw=False)
-    out["label_next_day_expansion"] = (out["next_tr_pct_rank"] >= EXP_PCTL).astype(int)
+    # Missing-data doctrine: the LAST row's future is unknown by
+    # construction (shift(-1) -> NaN). Unknown must remain unknown:
+    # a NaN rank must NOT be coerced to label 0 ("no expansion"), which
+    # would silently teach models that "no data" means "negative".
+    # Keep NaN -> persisted as NULL; label consumers must handle NULL.
+    out["label_next_day_expansion"] = np.where(
+        out["next_tr_pct_rank"].isna(),
+        np.nan,
+        (out["next_tr_pct_rank"] >= EXP_PCTL).astype(float),
+    )
+    # pct_rank_last drops NaNs, so the final row still gets a rank among
+    # history even though its own next-day value is NaN. Unknown by
+    # construction beats rank-by-default: force the last row unknown.
+    if len(out):
+        out.loc[out.index[-1], "label_next_day_expansion"] = np.nan
 
     out["permission_strength"] = (
         (out["cluster_score"].fillna(0) >= 0.30).astype(int)

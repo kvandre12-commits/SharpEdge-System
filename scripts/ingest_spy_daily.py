@@ -109,6 +109,14 @@ def fetch_daily(period: str) -> pd.DataFrame:
         raise RuntimeError(f"Could not find date column after yfinance download. Columns={list(frame.columns)}")
 
     frame["date"] = pd.to_datetime(frame["date"]).dt.date.astype(str)
+    # Point-in-time doctrine: never persist today's provisional bar as
+    # finalized history. yfinance includes the in-progress session; a
+    # midday run would freeze partial OHLC as truth (and poison every
+    # downstream prior-session feature). Only completed sessions persist.
+    today_et = datetime.now().astimezone().date().isoformat()
+    frame = frame[frame["date"] < today_et]
+    if frame.empty:
+        raise RuntimeError("No completed daily bars (all rows are today/provisional)")
     out = frame[["date", "open", "high", "low", "close", "volume"]].copy()
     out["symbol"] = SYMBOL
     out["source"] = SOURCE
