@@ -23,6 +23,8 @@ from typing import Any, Optional
 # VERIFY THESE against federalreserve.gov and treasurydirect.gov before trusting.
 # FOMC = second (decision) day; 2pm ET statement.
 # ---------------------------------------------------------------------------
+FOMC_DECISION_TIME_ET: str = "14:00"
+FOMC_SOURCE_URL: str = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 FOMC_DATES: list[str] = [
     # 2025 (verify)
     "2025-01-29",

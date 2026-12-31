@@ -66,7 +66,7 @@ jobs:
 
       - name: Ingest SPY daily bars
         run: |
-          python scripts/ingest_spy_daily.py
+          DAILY_FORCE_REFRESH=1 python scripts/ingest_spy_daily.py
 
       - name: Ingest SPY intraday (15m) from Alpaca
         continue-on-error: true
@@ -158,6 +158,26 @@ jobs:
         continue-on-error: true
         run: |
           python scripts/build_risk_decision_layer.py || echo "WARN: risk decision layer degraded" >> outputs/health/warnings.log
+
+      - name: Build execution state (daily)
+        continue-on-error: true
+        run: |
+          python scripts/build_execution_state_daily.py || echo "WARN: execution state build degraded" >> outputs/health/warnings.log
+
+      - name: Build intraday trendday probability (11:30 fused)
+        continue-on-error: true
+        run: |
+          python scripts/build_intraday_trendday_prob_1130_fused.py || echo "WARN: trendday prob build degraded" >> outputs/health/warnings.log
+
+      - name: Build exhaustion transition state
+        continue-on-error: true
+        run: |
+          python scripts/build_exhaustion_transition_state.py || echo "WARN: exhaustion state build degraded" >> outputs/health/warnings.log
+
+      - name: Build options surface state
+        continue-on-error: true
+        run: |
+          python scripts/build_options_surface_state.py || echo "WARN: options surface state degraded" >> outputs/health/warnings.log
 
       - name: Build regime×pressure×DTE expectancy
         continue-on-error: true
