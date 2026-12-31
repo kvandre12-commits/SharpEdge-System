@@ -562,3 +562,146 @@ def detect_volatility_coil(bars, pa=None, state=None):
         ),
         "score": score,
     }
+
+# ----------------------------- covariance / team drive -----------------------------
+COV_SYMBOLS_DEFAULT = ("SPY", "QQQ", "NVDA")
+COV_WINDOW_BARS = 60        # trailing 1m bars (~1h) for the correlation estimate
+COV_MIN_OVERLAP = 30        # need >=30 aligned minutes or stay silent
+COV_TEAM_MIN = 0.70         # avg pairwise corr at/above -> TEAM_DRIVE
+COV_SPLIT_MAX = -0.20       # avg pairwise corr at/below -> SPLIT_SQUAD
+COV_SPREAD_MIN = 0.40       # max-min pairwise corr -> dispersion flag
+
+
+def _minute_returns(bars, window=COV_WINDOW_BARS):
+    """{(session_minute): log-return} for the trailing window of 1m bars."""
+    out = {}
+    closes = [(b[0], b[4]) for b in bars if b[4]]
+    for (m0, c0), (m1, c1) in zip(closes, closes[1:]):
+        if c0 > 0 and c1 > 0:
+            out[m1] = _log(c1 / c0)
+    if len(out) > window:
+        keep = sorted(out)[-window:]
+        out = {k: out[k] for k in keep}
+    return out
+
+
+def _log(x):
+    import math
+
+    return math.log(x)
+
+
+def _pearson(xs, ys):
+    n = len(xs)
+    if n < 3:
+        return None
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    sxy = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
+    sxx = sum((a - mx) ** 2 for a in xs)
+    syy = sum((b - my) ** 2 for b in ys)
+    if sxx <= 0 or syy <= 0:
+        return None
+    return sxy / (sxx * syy) ** 0.5
+
+
+def read_covariance_state(symbol_bars, symbols=COV_SYMBOLS_DEFAULT):
+    """Cross-symbol return covariance over trailing 1m bars.
+
+    Answers the football question: is the whole team driving one way
+    (high positive covariance = TEAM_DRIVE), is one player freelancing
+    (low covariance = FREELANCE), or are units splitting (negative =
+    SPLIT_SQUAD, rotation)? Context only — never a trade trigger by
+    itself. Fail-soft: returns an 'unknown' state on any shortage.
+    """
+    state = {
+        "state": "unknown",
+        "symbols": list(symbols),
+        "avg_corr": None,
+        "pairs": {},
+        "overlap_minutes": 0,
+        "spread": None,
+        "detail": "insufficient aligned data",
+    }
+    rets = {}
+    for sym in symbols:
+        bars = (symbol_bars or {}).get(sym) or []
+        r = _minute_returns(bars)
+        if len(r) >= COV_MIN_OVERLAP:
+            rets[sym] = r
+    if len(rets) < 2:
+        return state
+
+    pairs = {}
+    corrs = []
+    syms = sorted(rets)
+    overlap = None
+    for i, a in enumerate(syms):
+        for b in syms[i + 1:]:
+            minutes = sorted(set(rets[a]) & set(rets[b]))
+            if len(minutes) < COV_MIN_OVERLAP:
+                continue
+            overlap = len(minutes) if overlap is None else min(overlap, len(minutes))
+            c = _pearson([rets[a][m] for m in minutes], [rets[b][m] for m in minutes])
+            if c is not None:
+                pairs[f"{a}/{b}"] = round(c, 3)
+                corrs.append(c)
+    if not corrs:
+        return state
+
+    avg = sum(corrs) / len(corrs)
+    spread = max(corrs) - min(corrs)
+    if avg >= COV_TEAM_MIN:
+        tag = "TEAM_DRIVE"
+    elif avg <= COV_SPLIT_MAX:
+        tag = "SPLIT_SQUAD"
+    elif spread >= COV_SPREAD_MIN:
+        tag = "FREELANCE"
+    else:
+        tag = "MIXED_DRIVE"
+    state.update({
+        "state": tag,
+        "avg_corr": round(avg, 3),
+        "pairs": pairs,
+        "overlap_minutes": overlap or 0,
+        "spread": round(spread, 3),
+        "detail": (
+            f"avg corr {avg:.2f} over {overlap or 0}m "
+            f"({', '.join(f'{k} {v:+.2f}' for k, v in pairs.items())})"
+        ),
+    })
+    return state
+
+
+def detect_covariance(symbol_bars, volatility_state=None, symbols=COV_SYMBOLS_DEFAULT):
+    """Card for the covariance read. Context card only (kind=info):
+    TEAM_DRIVE + rising vol = the drive you ride; FREELANCE in chop =
+    one player, tighten up; SPLIT_SQUAD = rotation, respect both sides.
+    Returns None on insufficient data (fail-soft, never fabricates)."""
+    cov = read_covariance_state(symbol_bars, symbols)
+    if cov["state"] == "unknown":
+        return None
+    vs = (volatility_state or {}).get("volatility_state", "normal")
+    tag = cov["state"]
+    if tag == "TEAM_DRIVE":
+        bias = "team drive — direction confirmed across symbols"
+        kind = "info"
+        if vs == "expansion":
+            bias += "; vol expanding = our best friend"
+    elif tag == "SPLIT_SQUAD":
+        bias = "rotation/split — units disagree, respect both sides"
+        kind = "warn"
+    elif tag == "FREELANCE":
+        bias = "one player moving alone — idiosyncratic, tighten size"
+        kind = "warn"
+    else:
+        bias = "mixed drive — no team pressure either way"
+        kind = "info"
+    return {
+        "tag": f"COVARIANCE {tag}",
+        "bias": bias,
+        "kind": kind,
+        "detail": f"{cov['detail']} | vol {vs}",
+        "score": 3,
+        "covariance": cov,
+    }

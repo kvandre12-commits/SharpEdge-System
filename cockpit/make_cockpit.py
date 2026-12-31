@@ -57,6 +57,7 @@ from runner_handoff_live import render_runner_handoff_live_html
 from setup_event_lifecycle import annotate_setup_conviction, primary_setup_event
 from setup_markers import update_setup_markers
 from setups import (
+    detect_covariance,
     detect_exhaustion,
     detect_failed_breaks,
     detect_negative_gamma_continuation,
@@ -939,6 +940,22 @@ def main():
     coil = detect_volatility_coil(rows, pa, volatility_structure)
     if coil:
         setups.append(coil)
+    # Covariance read (team drive / freelance / split squad). Fail-soft:
+    # extra symbol fetches must never break the SPY cockpit. Context only.
+    try:
+        cov_bars = {"SPY": rows}
+        for _sym in ("QQQ", "NVDA"):
+            try:
+                _r, _s = fetch_yahoo_intraday_session_rows(_sym)
+                if _r:
+                    cov_bars[_sym] = _r
+            except Exception:
+                pass
+        cov_card = detect_covariance(cov_bars, volatility_structure)
+        if cov_card:
+            setups.append(cov_card)
+    except Exception:
+        pass
     if gcard:
         setups = [gcard] + setups  # gamma regime sits at the very top
     micro = read_microstructure(rows)
