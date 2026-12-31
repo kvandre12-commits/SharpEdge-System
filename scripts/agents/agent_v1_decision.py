@@ -180,7 +180,17 @@ def db_context() -> dict[str, Any]:
         con.close()
 
 
-def stale_inputs(monitor: dict[str, Any], context: dict[str, Any]) -> list[dict[str, Any]]:
+# Core inputs: the cash-equity picture (daily bars -> features -> signal/regime/risk).
+# Staleness here blocks — these ARE the trade evaluation.
+CORE_INPUTS = ("risk_layer", "signal", "regime")
+# Advisory inputs: contextual overlays. Staleness annotates (risk flag) but
+# never blocks — a trade does not require options positioning or an FVG gap
+# event to be decidable. (Red-tape reduction, 2026-12-31: options/monitor
+# staleness held decisions hostage to feeds the equity picture doesn't need.)
+ADVISORY_INPUTS = ("monitor_gap", "options_positioning")
+
+
+def stale_inputs(monitor: dict[str, Any], context: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     inputs = [
         ("monitor_gap", monitor.get("latest_gap_event", {}).get("session_date"), MAX_CURRENT_AGE_DAYS),
         ("risk_layer", context.get("risk", {}).get("date"), MAX_CURRENT_AGE_DAYS),
@@ -188,14 +198,22 @@ def stale_inputs(monitor: dict[str, Any], context: dict[str, Any]) -> list[dict[
         ("regime", context.get("regime", {}).get("date"), MAX_CURRENT_AGE_DAYS),
         ("options_positioning", context.get("options", {}).get("session_date"), MAX_OPTIONS_AGE_DAYS),
     ]
-    stale: list[dict[str, Any]] = []
+    blocking: list[dict[str, Any]] = []
+    advisory: list[dict[str, Any]] = []
     for name, value, max_age in inputs:
         age = age_days(value)
+        entry = None
         if age is None:
-            stale.append({"input": name, "date": value, "reason": "missing_or_invalid_date"})
+            entry = {"input": name, "date": value, "reason": "missing_or_invalid_date"}
         elif age > max_age:
-            stale.append({"input": name, "date": value, "age_days": age, "max_age_days": max_age})
-    return stale
+            entry = {"input": name, "date": value, "age_days": age, "max_age_days": max_age}
+        if entry is None:
+            continue
+        if name in ADVISORY_INPUTS:
+            advisory.append(entry)
+        else:
+            blocking.append(entry)
+    return blocking, advisory
 
 
 def build_contract() -> dict[str, Any]:
@@ -238,10 +256,13 @@ def build_contract() -> dict[str, Any]:
         blocking_reasons.append(f"sample_n_below_{MIN_STANDARD_SAMPLE_N}")
         risk_flags.append("low_sample")
 
-    stale = stale_inputs(monitor, context)
-    if stale:
+    stale_blocking, stale_advisory = stale_inputs(monitor, context)
+    if stale_blocking:
         blocking_reasons.append("stale_or_missing_inputs")
         risk_flags.append("freshness_gate_failed")
+    if stale_advisory:
+        # Advisory staleness (options/monitor overlays): annotate, never block.
+        risk_flags.append("advisory_inputs_stale")
 
     trade_edge_confidence = 0.0
     if monitor_decision == "watch" and deployment_state in {"STANDARD", "AGGRESSIVE"}:
@@ -283,7 +304,8 @@ def build_contract() -> dict[str, Any]:
         "freshness": {
             "max_current_age_days": MAX_CURRENT_AGE_DAYS,
             "max_options_age_days": MAX_OPTIONS_AGE_DAYS,
-            "stale_inputs": stale,
+            "stale_inputs": stale_blocking,
+            "stale_advisory_inputs": stale_advisory,
         },
         "source_decisions": {
             "controller_decision": controller_decision,

@@ -22,14 +22,18 @@ class AgentV1DecisionTests(unittest.TestCase):
         }
 
         with patch.object(agent, "utc_now", return_value=datetime(2026, 6, 10, tzinfo=UTC)):
-            stale = agent.stale_inputs(monitor, context)
+            blocking, advisory = agent.stale_inputs(monitor, context)
 
-        stale_by_input = {item["input"]: item for item in stale}
-        self.assertEqual(stale_by_input["monitor_gap"]["age_days"], 9)
-        self.assertEqual(stale_by_input["signal"]["reason"], "missing_or_invalid_date")
-        self.assertEqual(stale_by_input["options_positioning"]["reason"], "missing_or_invalid_date")
-        self.assertNotIn("risk_layer", stale_by_input)
-        self.assertNotIn("regime", stale_by_input)
+        # Core (cash-equity) inputs block; advisory overlays never do.
+        blocking_by_input = {item["input"]: item for item in blocking}
+        advisory_by_input = {item["input"]: item for item in advisory}
+        self.assertEqual(blocking_by_input["signal"]["reason"], "missing_or_invalid_date")
+        self.assertNotIn("risk_layer", blocking_by_input)
+        self.assertNotIn("regime", blocking_by_input)
+        self.assertEqual(advisory_by_input["monitor_gap"]["age_days"], 9)
+        self.assertEqual(advisory_by_input["options_positioning"]["reason"], "missing_or_invalid_date")
+        self.assertNotIn("monitor_gap", blocking_by_input)
+        self.assertNotIn("options_positioning", blocking_by_input)
 
     def test_build_contract_blocks_broker_orders_even_when_trade_edge_exists(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -133,8 +137,12 @@ class AgentV1DecisionTests(unittest.TestCase):
         self.assertFalse(contract["trade_allowed"])
         self.assertFalse(contract["broker_order_allowed"])
         self.assertIn("sample_n_below_30", contract["blocking_reasons"])
+        # risk_layer is 9 days old -> core stale still blocks; monitor/options staleness is advisory only.
         self.assertIn("stale_or_missing_inputs", contract["blocking_reasons"])
         self.assertIn("freshness_gate_failed", contract["risk_flags"])
+        self.assertIn("advisory_inputs_stale", contract["risk_flags"])
+        self.assertNotIn("monitor_gap", {i["input"] for i in contract["freshness"]["stale_inputs"]})
+        self.assertIn("monitor_gap", {i["input"] for i in contract["freshness"]["stale_advisory_inputs"]})
 
     def _patched_paths(self, outputs: Path, db_path: Path):
         return patch.multiple(
